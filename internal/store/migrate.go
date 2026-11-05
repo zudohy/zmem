@@ -185,7 +185,7 @@ func isDatabaseFormatError(err error) bool {
 // openSQLite opens database path and verifies that a connection can be
 // established before the migration runner issues its first query.
 func openSQLite(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := sql.Open(driverName, path)
+	db, err := sql.Open(driverName, databaseDSN(path))
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}

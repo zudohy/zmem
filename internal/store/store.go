@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 
 	// Register the pure-Go SQLite driver under the name "sqlite".
 	_ "modernc.org/sqlite"
@@ -16,6 +17,34 @@ import (
 // driverName is the database/sql driver registered by modernc.org/sqlite.
 const driverName = "sqlite"
 
+// connectionPragmas are applied by the driver to every physical connection the
+// pool opens, so a freshly checked-out connection cannot silently fall back to
+// SQLite defaults. The values are the store contract: WAL journaling, enforced
+// foreign keys, a 5s busy wait, NORMAL synchronous (safe under WAL), a ~20 MB
+// page cache, and a 256 MB memory-mapped I/O window.
+var connectionPragmas = []string{
+	"busy_timeout(5000)",
+	"foreign_keys(ON)",
+	"journal_mode(WAL)",
+	"synchronous(NORMAL)",
+	"cache_size(-20000)",
+	"mmap_size(268435456)",
+}
+
+// databaseDSN builds the modernc.org/sqlite DSN for path. The driver applies
+// repeated _pragma options on connection setup (busy_timeout first) and
+// _txlock=immediate makes every database/sql transaction begin with
+// BEGIN IMMEDIATE, so no writer can be upgraded from a read lock partway
+// through.
+func databaseDSN(path string) string {
+	q := url.Values{}
+	q.Set("_txlock", "immediate")
+	for _, pragma := range connectionPragmas {
+		q.Add("_pragma", pragma)
+	}
+	return path + "?" + q.Encode()
+}
+
 // Store is an open database whose schema is at SchemaVersion. Closing it
 // releases the connection pool.
 type Store struct {
@@ -23,9 +52,9 @@ type Store struct {
 	path string
 }
 
-// Open opens the database at path, applying pending migrations. It is the
-// entry point callers should use; Migrate is exposed for tools that only need
-// the schema.
+// Open opens the database at path, applying pending migrations and the
+// connection pragmas every pooled connection inherits. It is the entry point
+// callers should use; Migrate is exposed for tools that only need the schema.
 func Open(path string) (*Store, error) {
 	return OpenContext(context.Background(), path)
 }

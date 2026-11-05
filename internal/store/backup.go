@@ -31,10 +31,19 @@ func backupVacuum(ctx context.Context, db *sql.DB, path string, version int) (st
 		return "", fmt.Errorf("store: stat backup target %s: %w", target, err)
 	}
 
-	if _, err := db.ExecContext(ctx, "VACUUM INTO "+quoteSQLString(target)); err != nil {
+	if err := vacuumInto(ctx, db, target); err != nil {
 		return "", fmt.Errorf("store: vacuum backup %s: %w", target, err)
 	}
 	return target, nil
+}
+
+// vacuumInto writes the open database to target with VACUUM INTO, which reads
+// through the connection and therefore includes committed WAL frames.
+func vacuumInto(ctx context.Context, db *sql.DB, target string) error {
+	if _, err := db.ExecContext(ctx, "VACUUM INTO "+quoteSQLString(target)); err != nil {
+		return fmt.Errorf("vacuum into %s: %w", target, err)
+	}
+	return nil
 }
 
 // backupCorruptSet copies the raw database files aside before the migration
