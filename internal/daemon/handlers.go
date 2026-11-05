@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -218,14 +219,22 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 	}
 
 	admission := &pipeline.Admission{Store: s.store}
-	stored, created, err := admission.Ingest(r.Context(), pipeline.SourceEventInput{
-		NamespaceID:    agent.NamespaceID,
-		AgentID:        agent.ID,
-		Type:           domain.SourceType(req.Type),
-		Content:        req.Content,
-		IdempotencyKey: req.IdempotencyKey,
-		OccurredAt:     req.OccurredAt,
-		Metadata:       req.Metadata,
+	var (
+		stored  domain.SourceEvent
+		created bool
+	)
+	err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		var ingestErr error
+		stored, created, ingestErr = admission.Ingest(ctx, pipeline.SourceEventInput{
+			NamespaceID:    agent.NamespaceID,
+			AgentID:        agent.ID,
+			Type:           domain.SourceType(req.Type),
+			Content:        req.Content,
+			IdempotencyKey: req.IdempotencyKey,
+			OccurredAt:     req.OccurredAt,
+			Metadata:       req.Metadata,
+		})
+		return ingestErr
 	})
 	if err != nil {
 		writeAdmissionError(w, err)
@@ -379,7 +388,9 @@ func (s *Server) handleAtomPatch(w http.ResponseWriter, r *http.Request, agent a
 		s.denyAtom(w, r, agent, atom, reason)
 		return
 	}
-	if err := s.store.UpdateAtomStatus(r.Context(), atom.ID, status, agent.ID); err != nil {
+	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		return s.store.UpdateAtomStatus(ctx, atom.ID, status, agent.ID)
+	}); err != nil {
 		writeAtomMutationError(w, err)
 		return
 	}
@@ -412,7 +423,9 @@ func (s *Server) handleAtomDelete(w http.ResponseWriter, r *http.Request, agent 
 		s.denyAtom(w, r, agent, atom, reason)
 		return
 	}
-	if err := s.store.UpdateAtomStatus(r.Context(), atom.ID, domain.StatusDeleted, agent.ID); err != nil {
+	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		return s.store.UpdateAtomStatus(ctx, atom.ID, domain.StatusDeleted, agent.ID)
+	}); err != nil {
 		writeAtomMutationError(w, err)
 		return
 	}
@@ -531,7 +544,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, file)
 }
 
-func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleImport(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	force := false
 	if raw := strings.TrimSpace(r.URL.Query().Get("force")); raw != "" {
 		parsed, err := strconv.ParseBool(raw)
@@ -558,6 +571,15 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	if written > s.importMaxBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "import body exceeds the configured limit")
+		return
+	}
+
+	// Drain every write queued before this import (including writes whose
+	// handlers still hold the server read lock), then take the write lock to
+	// close and replace the store. The barrier goes through the same queue, so
+	// it cannot overtake an earlier submission.
+	if err := s.submitWrite(r.Context(), agent.ID, func(context.Context) error { return nil }); err != nil {
+		writeWriterError(w, err)
 		return
 	}
 
@@ -664,6 +686,9 @@ func atomIDFromRequest(r *http.Request) string {
 }
 
 func writeAtomMutationError(w http.ResponseWriter, err error) {
+	if writeWriterError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, store.ErrAtomNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "atom not found")
@@ -677,6 +702,9 @@ func writeAtomMutationError(w http.ResponseWriter, err error) {
 }
 
 func writeAdmissionError(w http.ResponseWriter, err error) {
+	if writeWriterError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, pipeline.ErrBlankContent),
 		errors.Is(err, pipeline.ErrTooShort),

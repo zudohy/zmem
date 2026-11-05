@@ -128,8 +128,10 @@ func (s *Server) denyAtom(w http.ResponseWriter, r *http.Request, agent authenti
 		"reason":   reason,
 		"actor":    agent.ID,
 	}
-	if err := s.store.AppendAccessAudit(r.Context(), atom.ID, atom.NamespaceID, agent.ID, data); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		return s.store.AppendAccessAudit(ctx, atom.ID, atom.NamespaceID, agent.ID, data)
+	}); err != nil {
+		writeWriterError(w, err)
 		return
 	}
 	writeError(w, http.StatusForbidden, "forbidden", "access to this atom is forbidden")
@@ -157,7 +159,9 @@ func (s *Server) auditActorSpoof(ctx context.Context, agent authenticatedAgent, 
 	if claimed != "" {
 		data["claimed_actor"] = claimed
 	}
-	return s.store.AppendAccessAudit(ctx, atom.ID, atom.NamespaceID, agent.ID, data)
+	return s.submitWrite(ctx, agent.ID, func(taskCtx context.Context) error {
+		return s.store.AppendAccessAudit(taskCtx, atom.ID, atom.NamespaceID, agent.ID, data)
+	})
 }
 
 // currentTime returns the server clock in UTC.

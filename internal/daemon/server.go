@@ -63,10 +63,17 @@ func (s *Server) ListenAndServe() error {
 	return err
 }
 
-// Close releases the current store. The server must not be used afterward.
+// Close stops the writer and releases the current store. The server must not be
+// used afterward.
 func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.writer != nil {
+		s.writer.Stop()
+	}
+	if s.writerCancel != nil {
+		s.writerCancel()
+	}
 	if s.store == nil {
 		return nil
 	}
@@ -101,7 +108,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok || rejectSpoof(w, r, agent.ID, "") {
 			return
 		}
-		s.handleImport(w, r)
+		s.handleImport(w, r, authenticatedAgent{ID: agent.ID, NamespaceID: agent.NamespaceID})
 		return
 	}
 

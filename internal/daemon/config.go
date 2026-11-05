@@ -8,6 +8,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,6 +69,15 @@ type Config struct {
 	Tokens map[string]string
 	// ImportMaxBytes caps upload size. Values <= 0 use DefaultImportMaxBytes.
 	ImportMaxBytes int64
+	// WriteQueueSize bounds the single-writer queue. Values <= 0 use
+	// DefaultWriteQueueSize.
+	WriteQueueSize int
+	// WriteRateLimit caps submissions per agent per WriteRateWindow. Values
+	// <= 0 use DefaultWriteRateLimit.
+	WriteRateLimit int
+	// WriteRateWindow is the fixed rate-limit window. Values <= 0 use
+	// DefaultWriteRateWindow.
+	WriteRateWindow time.Duration
 }
 
 // Server owns the HTTP API, its configuration, and the currently open store.
@@ -82,6 +92,9 @@ type Server struct {
 	configured     map[string]string // agent id -> explicit/runtime token
 	importMaxBytes int64
 	now            func() time.Time
+
+	writer       *WriterQueue
+	writerCancel context.CancelFunc
 }
 
 // New validates the configuration and constructs a server around st. It
@@ -130,12 +143,22 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		maxBytes = DefaultImportMaxBytes
 	}
 
+	writer := NewWriterQueue(WriterConfig{
+		QueueSize:  cfg.WriteQueueSize,
+		RateLimit:  cfg.WriteRateLimit,
+		RateWindow: cfg.WriteRateWindow,
+	})
+	writerCtx, writerCancel := context.WithCancel(context.Background())
+	writer.Run(writerCtx)
+
 	return &Server{
 		store:          st,
 		addr:           addr,
 		configured:     tokens,
 		importMaxBytes: maxBytes,
 		now:            time.Now,
+		writer:         writer,
+		writerCancel:   writerCancel,
 	}, nil
 }
 

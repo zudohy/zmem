@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -122,10 +123,15 @@ func (s *Server) handleNamespaceCreate(w http.ResponseWriter, r *http.Request, a
 		}
 		id = generated
 	}
-	namespace, err := s.store.CreateNamespace(r.Context(), domain.Namespace{
-		ID:       id,
-		Name:     name,
-		Metadata: req.Metadata,
+	var namespace domain.Namespace
+	err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		var createErr error
+		namespace, createErr = s.store.CreateNamespace(ctx, domain.Namespace{
+			ID:       id,
+			Name:     name,
+			Metadata: req.Metadata,
+		})
+		return createErr
 	})
 	if err != nil {
 		writeTenancyError(w, err)
@@ -177,7 +183,12 @@ func (s *Server) handleNamespacePatch(w http.ResponseWriter, r *http.Request, ag
 	if req.Metadata != nil {
 		namespace.Metadata = req.Metadata
 	}
-	updated, err := s.store.UpdateNamespace(r.Context(), namespace)
+	var updated domain.Namespace
+	err = s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		var updateErr error
+		updated, updateErr = s.store.UpdateNamespace(ctx, namespace)
+		return updateErr
+	})
 	if err != nil {
 		writeTenancyError(w, err)
 		return
@@ -187,13 +198,15 @@ func (s *Server) handleNamespacePatch(w http.ResponseWriter, r *http.Request, ag
 	}{Namespace: namespaceViewOf(updated)})
 }
 
-func (s *Server) handleNamespaceDelete(w http.ResponseWriter, r *http.Request, _ authenticatedAgent) {
+func (s *Server) handleNamespaceDelete(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	id := pathID(r, "/v1/namespaces/")
 	if id == "" {
 		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
 		return
 	}
-	if err := s.store.DeleteNamespace(r.Context(), id); err != nil {
+	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		return s.store.DeleteNamespace(ctx, id)
+	}); err != nil {
 		writeTenancyError(w, err)
 		return
 	}
@@ -256,12 +269,17 @@ func (s *Server) handleAgentCreate(w http.ResponseWriter, r *http.Request, agent
 		token = generated
 	}
 
-	created, err := s.store.CreateAgent(r.Context(), domain.Agent{
-		ID:             id,
-		NamespaceID:    agent.NamespaceID,
-		Name:           name,
-		TokenHash:      tokenHash(token),
-		TokenExpiresAt: req.TokenExpiresAt,
+	var created domain.Agent
+	err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		var createErr error
+		created, createErr = s.store.CreateAgent(ctx, domain.Agent{
+			ID:             id,
+			NamespaceID:    agent.NamespaceID,
+			Name:           name,
+			TokenHash:      tokenHash(token),
+			TokenExpiresAt: req.TokenExpiresAt,
+		})
+		return createErr
 	})
 	if err != nil {
 		writeTenancyError(w, err)
@@ -343,7 +361,12 @@ func (s *Server) handleAgentPatch(w http.ResponseWriter, r *http.Request, agent 
 		current.TokenExpiresAt = req.TokenExpiresAt
 	}
 
-	updated, err := s.store.UpdateAgent(r.Context(), current)
+	var updated domain.Agent
+	err = s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		var updateErr error
+		updated, updateErr = s.store.UpdateAgent(ctx, current)
+		return updateErr
+	})
 	if err != nil {
 		writeTenancyError(w, err)
 		return
@@ -369,7 +392,9 @@ func (s *Server) handleAgentDelete(w http.ResponseWriter, r *http.Request, agent
 		writeError(w, http.StatusNotFound, "not_found", "agent not found")
 		return
 	}
-	if err := s.store.DeleteAgent(r.Context(), id); err != nil {
+	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		return s.store.DeleteAgent(ctx, id)
+	}); err != nil {
 		writeTenancyError(w, err)
 		return
 	}
@@ -433,14 +458,19 @@ func (s *Server) handleShareCreate(w http.ResponseWriter, r *http.Request, agent
 		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
 		return
 	}
-	share, err := s.store.CreateShare(r.Context(), domain.Share{
-		ID:             id,
-		NamespaceID:    atom.NamespaceID,
-		AtomID:         atom.ID,
-		GrantedByAgent: agent.ID,
-		GrantedToAgent: grantee,
-		Permission:     permission,
-		ExpiresAt:      req.ExpiresAt,
+	var share domain.Share
+	err = s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		var createErr error
+		share, createErr = s.store.CreateShare(ctx, domain.Share{
+			ID:             id,
+			NamespaceID:    atom.NamespaceID,
+			AtomID:         atom.ID,
+			GrantedByAgent: agent.ID,
+			GrantedToAgent: grantee,
+			Permission:     permission,
+			ExpiresAt:      req.ExpiresAt,
+		})
+		return createErr
 	})
 	if err != nil {
 		writeTenancyError(w, err)
@@ -514,7 +544,9 @@ func (s *Server) handleShareDelete(w http.ResponseWriter, r *http.Request, agent
 		writeError(w, http.StatusForbidden, "forbidden", "only the granter or atom owner may revoke a share")
 		return
 	}
-	if err := s.store.RevokeShare(r.Context(), share.ID); err != nil {
+	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+		return s.store.RevokeShare(ctx, share.ID)
+	}); err != nil {
 		writeTenancyError(w, err)
 		return
 	}
@@ -599,6 +631,9 @@ func randomHex(size int) (string, error) {
 }
 
 func writeTenancyError(w http.ResponseWriter, err error) {
+	if writeWriterError(w, err) {
+		return
+	}
 	var validation *domain.ValidationError
 	switch {
 	case errors.Is(err, store.ErrNamespaceNotEmpty):
