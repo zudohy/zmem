@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode-ai/plugin";
+import { createMemoryHooks } from "./hooks";
 import { writeStartupProbe } from "./probe";
 import { tools } from "./tools";
 
@@ -22,6 +23,7 @@ const MemoryCorePlugin: Plugin = async () => {
       writeProbeSafely(config);
     },
     tool: tools,
+    ...createMemoryHooks(),
   };
 };
 

@@ -245,6 +245,18 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 			return
 		}
 		s.handleSearch(w, r, agent)
+	case r.URL.Path == "/v1/context":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleContext(w, r, agent)
+	case r.URL.Path == "/v1/tool-errors":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleToolError(w, r, agent)
 	case r.URL.Path == "/v1/export":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)

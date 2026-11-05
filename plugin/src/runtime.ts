@@ -72,6 +72,34 @@ export interface ListInput {
   include_inactive?: boolean;
 }
 
+export interface EventInput {
+  content: string;
+  type?: string;
+  idempotency_key?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface ContextInput {
+  query: string;
+  token_budget?: number;
+  limit?: number;
+}
+
+export interface ContextResult {
+  text: string;
+  used_tokens: number;
+}
+
+export interface ToolErrorInput {
+  content: string;
+  tool?: string;
+  error?: string;
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
 export interface MemoryClient {
   add(input: AddInput): Promise<unknown>;
   search(input: SearchInput): Promise<unknown>;
@@ -79,6 +107,9 @@ export interface MemoryClient {
   list(input?: ListInput): Promise<unknown>;
   update(id: string, status: AtomStatus): Promise<unknown>;
   remove(id: string): Promise<unknown>;
+  event(input: EventInput): Promise<unknown>;
+  context(input: ContextInput, options?: RequestOptions): Promise<ContextResult>;
+  toolError(input: ToolErrorInput): Promise<unknown>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -176,6 +207,7 @@ async function request<T>(options: {
   method: string;
   path: string;
   body?: unknown;
+  signal?: AbortSignal;
 }): Promise<T> {
   const runtime = await readRuntime();
   const headers: Record<string, string> = {
@@ -186,7 +218,7 @@ async function request<T>(options: {
   const init: RequestInit = {
     method: options.method,
     headers,
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -299,6 +331,28 @@ export function createMemoryClient(): MemoryClient {
       return request({
         method: "DELETE",
         path: `/v1/atoms/${encodeURIComponent(id)}`,
+      });
+    },
+    event(input) {
+      return request({
+        method: "POST",
+        path: "/v1/events",
+        body: compact(input as unknown as Record<string, unknown>),
+      });
+    },
+    context(input, options = {}) {
+      return request({
+        method: "POST",
+        path: "/v1/context",
+        body: compact(input as unknown as Record<string, unknown>),
+        signal: options.signal,
+      });
+    },
+    toolError(input) {
+      return request({
+        method: "POST",
+        path: "/v1/tool-errors",
+        body: compact(input as unknown as Record<string, unknown>),
       });
     },
   };
