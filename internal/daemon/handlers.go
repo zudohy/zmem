@@ -19,7 +19,11 @@ import (
 	"memory-core/internal/store"
 )
 
-const maxJSONBodyBytes = 1 << 20
+const (
+	maxJSONBodyBytes     = 1 << 20
+	searchCandidateLimit = 1000
+	defaultSearchLimit   = 20
+)
 
 // ---------- response views ----------
 
@@ -282,17 +286,24 @@ func (s *Server) handleAtomList(w http.ResponseWriter, r *http.Request, agent au
 	}
 
 	atoms, err := s.store.ListAtoms(r.Context(), store.AtomFilter{
-		NamespaceID:     agent.NamespaceID,
 		IncludeInactive: includeInactive,
-		Limit:           int(limit),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
 		return
 	}
+	grants, err := s.activeSharesFor(r.Context(), agent.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	readable := filterReadableAtoms(atoms, agent, grants)
+	if limit > 0 && int64(len(readable)) > limit {
+		readable = readable[:limit]
+	}
 
-	views := make([]atomView, 0, len(atoms))
-	for _, atom := range atoms {
+	views := make([]atomView, 0, len(readable))
+	for _, atom := range readable {
 		views = append(views, atomViewOf(atom))
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -306,8 +317,17 @@ func (s *Server) handleAtomGet(w http.ResponseWriter, r *http.Request, agent aut
 		writeError(w, http.StatusNotFound, "not_found", "atom not found")
 		return
 	}
-	atom, ok := s.scopedAtom(w, r, agent.NamespaceID, id)
-	if !ok {
+	atom, decision, reason, err := s.authorizeAtom(r.Context(), agent, id, accessRead)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	switch decision {
+	case atomNotFound:
+		writeError(w, http.StatusNotFound, "not_found", "atom not found")
+		return
+	case atomForbidden:
+		s.denyAtom(w, r, agent, atom, reason)
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -326,7 +346,15 @@ func (s *Server) handleAtomPatch(w http.ResponseWriter, r *http.Request, agent a
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if rejectSpoof(w, r, agent.ID, req.Actor) {
+	if req.Actor != "" && req.Actor != agent.ID {
+		if err := s.auditActorSpoof(r.Context(), agent, id, req.Actor); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+			return
+		}
+		writeError(w, http.StatusForbidden, "actor_mismatch", "actor does not match the authenticated agent")
+		return
+	}
+	if rejectSpoof(w, r, agent.ID, "") {
 		return
 	}
 
@@ -338,8 +366,17 @@ func (s *Server) handleAtomPatch(w http.ResponseWriter, r *http.Request, agent a
 		return
 	}
 
-	atom, ok := s.scopedAtom(w, r, agent.NamespaceID, id)
-	if !ok {
+	atom, decision, reason, err := s.authorizeAtom(r.Context(), agent, id, accessWrite)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	switch decision {
+	case atomNotFound:
+		writeError(w, http.StatusNotFound, "not_found", "atom not found")
+		return
+	case atomForbidden:
+		s.denyAtom(w, r, agent, atom, reason)
 		return
 	}
 	if err := s.store.UpdateAtomStatus(r.Context(), atom.ID, status, agent.ID); err != nil {
@@ -362,8 +399,17 @@ func (s *Server) handleAtomDelete(w http.ResponseWriter, r *http.Request, agent 
 		writeError(w, http.StatusNotFound, "not_found", "atom not found")
 		return
 	}
-	atom, ok := s.scopedAtom(w, r, agent.NamespaceID, id)
-	if !ok {
+	atom, decision, reason, err := s.authorizeAtom(r.Context(), agent, id, accessWrite)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	switch decision {
+	case atomNotFound:
+		writeError(w, http.StatusNotFound, "not_found", "atom not found")
+		return
+	case atomForbidden:
+		s.denyAtom(w, r, agent, atom, reason)
 		return
 	}
 	if err := s.store.UpdateAtomStatus(r.Context(), atom.ID, domain.StatusDeleted, agent.ID); err != nil {
@@ -399,20 +445,39 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 	}
 
 	searcher := retrieval.NewHybridSearcher(s.store)
+	searcher.FTS.MaxLimit = searchCandidateLimit
+	searcher.Entity.MaxLimit = searchCandidateLimit
 	fused, err := searcher.Search(r.Context(), query, retrieval.Filter{
-		NamespaceID: agent.NamespaceID,
-		Limit:       req.Limit,
+		Limit: searchCandidateLimit,
 	})
 	if err != nil {
 		writeSearchError(w, err)
 		return
 	}
-
-	fusionByID := make(map[string]retrieval.FusionDetails, len(fused))
+	grants, err := s.activeSharesFor(r.Context(), agent.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	filtered := make([]retrieval.FusedHit, 0, len(fused))
 	for _, hit := range fused {
+		if canReadAtom(hit.Atom, agent.ID, agent.NamespaceID, grants) {
+			filtered = append(filtered, hit)
+		}
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = defaultSearchLimit
+	}
+	if len(filtered) > limit {
+		filtered = filtered[:limit]
+	}
+
+	fusionByID := make(map[string]retrieval.FusionDetails, len(filtered))
+	for _, hit := range filtered {
 		fusionByID[hit.Atom.ID] = hit.Details
 	}
-	scored := retrieval.NewDecayScorer(0).Apply(fused)
+	scored := retrieval.NewDecayScorer(0).Apply(filtered)
 
 	hits := make([]searchHitView, 0, len(scored))
 	for _, hit := range scored {
@@ -596,23 +661,6 @@ func atomIDFromRequest(r *http.Request) string {
 		return ""
 	}
 	return id
-}
-
-func (s *Server) scopedAtom(w http.ResponseWriter, r *http.Request, namespaceID, id string) (domain.Atom, bool) {
-	atom, err := s.store.GetAtom(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrAtomNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "atom not found")
-		} else {
-			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
-		}
-		return domain.Atom{}, false
-	}
-	if atom.NamespaceID != namespaceID {
-		writeError(w, http.StatusNotFound, "not_found", "atom not found")
-		return domain.Atom{}, false
-	}
-	return atom, true
 }
 
 func writeAtomMutationError(w http.ResponseWriter, err error) {

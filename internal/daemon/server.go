@@ -113,7 +113,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	identity := authenticatedAgent{ID: agent.ID, NamespaceID: agent.NamespaceID}
-	if rejectSpoof(w, r, identity.ID, "") {
+	if requested := requestActor(r); requested != "" && requested != identity.ID {
+		if err := s.auditActorSpoof(r.Context(), identity, atomIDFromRequest(r), requested); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+			return
+		}
+		writeError(w, http.StatusForbidden, "actor_mismatch", "actor does not match the authenticated agent")
 		return
 	}
 	s.route(w, r, identity)
@@ -157,6 +162,61 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 		default:
 			methodNotAllowed(w, "GET, PATCH, DELETE")
 		}
+	case r.URL.Path == "/v1/namespaces":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleNamespaceList(w, r, agent)
+		case http.MethodPost:
+			s.handleNamespaceCreate(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, POST")
+		}
+	case len(r.URL.Path) > len("/v1/namespaces/") && r.URL.Path[:len("/v1/namespaces/")] == "/v1/namespaces/":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleNamespaceGet(w, r, agent)
+		case http.MethodPatch:
+			s.handleNamespacePatch(w, r, agent)
+		case http.MethodDelete:
+			s.handleNamespaceDelete(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, PATCH, DELETE")
+		}
+	case r.URL.Path == "/v1/agents":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleAgentList(w, r, agent)
+		case http.MethodPost:
+			s.handleAgentCreate(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, POST")
+		}
+	case len(r.URL.Path) > len("/v1/agents/") && r.URL.Path[:len("/v1/agents/")] == "/v1/agents/":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleAgentGet(w, r, agent)
+		case http.MethodPatch:
+			s.handleAgentPatch(w, r, agent)
+		case http.MethodDelete:
+			s.handleAgentDelete(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, PATCH, DELETE")
+		}
+	case r.URL.Path == "/v1/shares":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleShareList(w, r, agent)
+		case http.MethodPost:
+			s.handleShareCreate(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, POST")
+		}
+	case len(r.URL.Path) > len("/v1/shares/") && r.URL.Path[:len("/v1/shares/")] == "/v1/shares/":
+		if r.Method != http.MethodDelete {
+			methodNotAllowed(w, http.MethodDelete)
+			return
+		}
+		s.handleShareDelete(w, r, agent)
 	case r.URL.Path == "/v1/search":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)
