@@ -110,27 +110,40 @@ func (s *Store) InsertAtom(ctx context.Context, atom domain.Atom) (domain.Atom, 
 		atom.ContentHash = contentHash(atom.Text)
 	}
 
+	var stored domain.Atom
 	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		slot, err := deriveSingleSlot(ctx, tx, atom)
-		if err != nil {
-			return err
-		}
-		atom.SingleSlot = slot
-		if err := insertAtomRow(ctx, tx, atom); err != nil {
-			return classifyAtomWriteError(err)
-		}
-		if atom.Status == domain.StatusActive {
-			if err := indexAtomFTS(ctx, tx, atom.ID, atom.Text); err != nil {
-				return err
-			}
-		}
-		return appendMemoryEvent(ctx, tx, atom.ID, atom.NamespaceID, domain.MemoryEventCreated, atom.OwnerAgent,
-			map[string]any{
-				"version": atom.Version,
-				"root_id": atom.RootID,
-			}, atom.RecordedAt)
+		var err error
+		stored, err = insertFreshAtomTx(ctx, tx, atom)
+		return err
 	})
 	if err != nil {
+		return domain.Atom{}, err
+	}
+	return stored, nil
+}
+
+// insertFreshAtomTx writes one new active atom and its created event inside the
+// caller's write transaction. Callers have already normalized, validated, and
+// content-hashed the atom; single_slot is derived from the predicate registry.
+func insertFreshAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (domain.Atom, error) {
+	slot, err := deriveSingleSlot(ctx, tx, atom)
+	if err != nil {
+		return domain.Atom{}, err
+	}
+	atom.SingleSlot = slot
+	if err := insertAtomRow(ctx, tx, atom); err != nil {
+		return domain.Atom{}, classifyAtomWriteError(err)
+	}
+	if atom.Status == domain.StatusActive {
+		if err := indexAtomFTS(ctx, tx, atom.ID, atom.Text); err != nil {
+			return domain.Atom{}, err
+		}
+	}
+	if err := appendMemoryEvent(ctx, tx, atom.ID, atom.NamespaceID, domain.MemoryEventCreated, atom.OwnerAgent,
+		map[string]any{
+			"version": atom.Version,
+			"root_id": atom.RootID,
+		}, atom.RecordedAt); err != nil {
 		return domain.Atom{}, err
 	}
 	return atom, nil
@@ -315,102 +328,116 @@ func (s *Store) SupersedeAtom(ctx context.Context, oldID string, next domain.Ato
 
 	var stored domain.Atom
 	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		old, err := getAtomTx(ctx, tx, oldID)
-		if err != nil {
-			return err
-		}
-		if old.Status != domain.StatusActive {
-			return fmt.Errorf("%w: %s is %s", ErrAtomNotActive, oldID, old.Status)
-		}
-		if next.NamespaceID != old.NamespaceID {
-			return fmt.Errorf("%w: old=%s next=%s", ErrNamespaceMismatch, old.NamespaceID, next.NamespaceID)
-		}
-		if strings.TrimSpace(next.ID) == "" {
-			return fmt.Errorf("%w: atom.id", domain.ErrMissingID)
-		}
-		if next.ID == old.ID {
-			return fmt.Errorf("store: superseding atom must use a new id (got %s)", next.ID)
-		}
-
-		next.RootID = old.RootID
-		if next.RootID == "" {
-			next.RootID = old.ID
-		}
-		next.Version = old.Version + 1
-		next.SupersedesID = old.ID
-		next.Status = domain.StatusActive
-		next.Normalize()
-		if err := next.Validate(); err != nil {
-			return err
-		}
-		if next.ContentHash == "" {
-			next.ContentHash = contentHash(next.Text)
-		}
-
-		slot, err := deriveSingleSlot(ctx, tx, next)
-		if err != nil {
-			return err
-		}
-		next.SingleSlot = slot
-
-		validTo := next.EffectiveValidFrom().UnixMicro()
-		// Retire the old row before the new active row lands: both partial
-		// unique indexes (content hash and single slot) only cover active rows,
-		// and superseded_by cannot point at next until next exists.
-		res, err := tx.ExecContext(ctx,
-			`UPDATE memory_atoms
-			    SET status = 'superseded', single_slot = NULL, updated_at = ?
-			  WHERE id = ? AND status = 'active'`,
-			next.RecordedAt.UnixMicro(), old.ID)
-		if err != nil {
-			return classifyAtomWriteError(err)
-		}
-		affected, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("store: supersede atom %s: %w", oldID, err)
-		}
-		if affected != 1 {
-			return fmt.Errorf("%w: %s", ErrAtomNotActive, oldID)
-		}
-
-		if err := insertAtomRow(ctx, tx, next); err != nil {
-			return classifyAtomWriteError(err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE memory_atoms SET valid_to = ?, superseded_by = ?, updated_at = ? WHERE id = ?`,
-			validTo, next.ID, next.RecordedAt.UnixMicro(), old.ID); err != nil {
-			return classifyAtomWriteError(err)
-		}
-		if err := unindexAtomFTS(ctx, tx, old.ID); err != nil {
-			return err
-		}
-		if err := indexAtomFTS(ctx, tx, next.ID, next.Text); err != nil {
-			return err
-		}
-		if err := appendMemoryEvent(ctx, tx, old.ID, old.NamespaceID, domain.MemoryEventSuperseded, actor,
-			map[string]any{
-				"superseded_by": next.ID,
-				"version":       next.Version,
-				"valid_to":      validTo,
-			}, next.RecordedAt); err != nil {
-			return err
-		}
-		if err := appendMemoryEvent(ctx, tx, next.ID, next.NamespaceID, domain.MemoryEventCreated, next.OwnerAgent,
-			map[string]any{
-				"version":       next.Version,
-				"root_id":       next.RootID,
-				"supersedes_id": old.ID,
-			}, next.RecordedAt); err != nil {
-			return err
-		}
-
-		stored = next
-		return nil
+		var err error
+		stored, err = supersedeAtomTx(ctx, tx, oldID, next, actor)
+		return err
 	})
 	if err != nil {
 		return domain.Atom{}, err
 	}
 	return stored, nil
+}
+
+// supersedeAtomTx retires the active atom oldID and inserts next as the next
+// version in the caller's write transaction. It owns the version chain so
+// SupersedeAtom and CommitAtom share one supersede implementation.
+func supersedeAtomTx(ctx context.Context, tx *sql.Tx, oldID string, next domain.Atom, actor string) (domain.Atom, error) {
+	if tx == nil {
+		return domain.Atom{}, fmt.Errorf("store: supersede atom requires an open transaction")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	old, err := getAtomTx(ctx, tx, oldID)
+	if err != nil {
+		return domain.Atom{}, err
+	}
+	if old.Status != domain.StatusActive {
+		return domain.Atom{}, fmt.Errorf("%w: %s is %s", ErrAtomNotActive, oldID, old.Status)
+	}
+	if next.NamespaceID != old.NamespaceID {
+		return domain.Atom{}, fmt.Errorf("%w: old=%s next=%s", ErrNamespaceMismatch, old.NamespaceID, next.NamespaceID)
+	}
+	if strings.TrimSpace(next.ID) == "" {
+		return domain.Atom{}, fmt.Errorf("%w: atom.id", domain.ErrMissingID)
+	}
+	if next.ID == old.ID {
+		return domain.Atom{}, fmt.Errorf("store: superseding atom must use a new id (got %s)", next.ID)
+	}
+
+	next.RootID = old.RootID
+	if next.RootID == "" {
+		next.RootID = old.ID
+	}
+	next.Version = old.Version + 1
+	next.SupersedesID = old.ID
+	next.Status = domain.StatusActive
+	next.Normalize()
+	if err := next.Validate(); err != nil {
+		return domain.Atom{}, err
+	}
+	if next.ContentHash == "" {
+		next.ContentHash = contentHash(next.Text)
+	}
+
+	slot, err := deriveSingleSlot(ctx, tx, next)
+	if err != nil {
+		return domain.Atom{}, err
+	}
+	next.SingleSlot = slot
+
+	validTo := next.EffectiveValidFrom().UnixMicro()
+	// Retire the old row before the new active row lands: both partial
+	// unique indexes (content hash and single slot) only cover active rows,
+	// and superseded_by cannot point at next until next exists.
+	res, err := tx.ExecContext(ctx,
+		`UPDATE memory_atoms
+		    SET status = 'superseded', single_slot = NULL, updated_at = ?
+		  WHERE id = ? AND status = 'active'`,
+		next.RecordedAt.UnixMicro(), old.ID)
+	if err != nil {
+		return domain.Atom{}, classifyAtomWriteError(err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return domain.Atom{}, fmt.Errorf("store: supersede atom %s: %w", oldID, err)
+	}
+	if affected != 1 {
+		return domain.Atom{}, fmt.Errorf("%w: %s", ErrAtomNotActive, oldID)
+	}
+
+	if err := insertAtomRow(ctx, tx, next); err != nil {
+		return domain.Atom{}, classifyAtomWriteError(err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE memory_atoms SET valid_to = ?, superseded_by = ?, updated_at = ? WHERE id = ?`,
+		validTo, next.ID, next.RecordedAt.UnixMicro(), old.ID); err != nil {
+		return domain.Atom{}, classifyAtomWriteError(err)
+	}
+	if err := unindexAtomFTS(ctx, tx, old.ID); err != nil {
+		return domain.Atom{}, err
+	}
+	if err := indexAtomFTS(ctx, tx, next.ID, next.Text); err != nil {
+		return domain.Atom{}, err
+	}
+	if err := appendMemoryEvent(ctx, tx, old.ID, old.NamespaceID, domain.MemoryEventSuperseded, actor,
+		map[string]any{
+			"superseded_by": next.ID,
+			"version":       next.Version,
+			"valid_to":      validTo,
+		}, next.RecordedAt); err != nil {
+		return domain.Atom{}, err
+	}
+	if err := appendMemoryEvent(ctx, tx, next.ID, next.NamespaceID, domain.MemoryEventCreated, next.OwnerAgent,
+		map[string]any{
+			"version":       next.Version,
+			"root_id":       next.RootID,
+			"supersedes_id": old.ID,
+		}, next.RecordedAt); err != nil {
+		return domain.Atom{}, err
+	}
+
+	return next, nil
 }
 
 // insertAtomRow writes one fully normalized atom inside an existing write
