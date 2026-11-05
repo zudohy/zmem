@@ -26,11 +26,7 @@ func NewCommitter(s *store.Store) *Committer {
 }
 
 // Commit builds a fresh active atom from source and candidate and delegates to
-// Store.CommitAtom. The atom starts a new version chain (root_id=id, version=1,
-// status=active), takes namespace and owner from the source event, is
-// namespace-visible, and copies the candidate's claim, text, evidence, trust,
-// scores, and validity window. EventTime comes from the source occurrence time;
-// RecordedAt comes from the source when non-zero, otherwise from Now.
+// Store.CommitAtom. See BuildAtom for the constructed fields.
 func (c *Committer) Commit(ctx context.Context, source domain.SourceEvent, candidate NormalizedCandidate) (store.AtomCommitResult, error) {
 	if c == nil || c.Store == nil {
 		return store.AtomCommitResult{}, fmt.Errorf("pipeline: store is not open")
@@ -39,9 +35,24 @@ func (c *Committer) Commit(ctx context.Context, source domain.SourceEvent, candi
 		ctx = context.Background()
 	}
 
-	id, err := newCommitAtomID()
+	atom, err := c.BuildAtom(source, candidate)
 	if err != nil {
 		return store.AtomCommitResult{}, err
+	}
+	return c.Store.CommitAtom(ctx, atom)
+}
+
+// BuildAtom constructs the atom a commit would persist for one normalized
+// candidate without touching the store. The atom starts a new version chain
+// (root_id=id, version=1, status=active), takes namespace and owner from the
+// source event, is namespace-visible, and copies the candidate's claim, text,
+// evidence, trust, scores, and validity window. EventTime comes from the source
+// occurrence time; RecordedAt comes from the source when non-zero, otherwise
+// from Now.
+func (c *Committer) BuildAtom(source domain.SourceEvent, candidate NormalizedCandidate) (domain.Atom, error) {
+	id, err := newCommitAtomID()
+	if err != nil {
+		return domain.Atom{}, err
 	}
 
 	recordedAt := source.RecordedAt
@@ -49,7 +60,7 @@ func (c *Committer) Commit(ctx context.Context, source domain.SourceEvent, candi
 		recordedAt = c.nowUTC()
 	}
 
-	atom := domain.Atom{
+	return domain.Atom{
 		ID:          id,
 		RootID:      id,
 		Version:     1,
@@ -68,8 +79,7 @@ func (c *Committer) Commit(ctx context.Context, source domain.SourceEvent, candi
 		ValidFrom:   copyCommitTime(candidate.ValidFrom),
 		ValidTo:     copyCommitTime(candidate.ValidTo),
 		RecordedAt:  recordedAt.UTC(),
-	}
-	return c.Store.CommitAtom(ctx, atom)
+	}, nil
 }
 
 // newCommitAtomID returns 128 random bits as lowercase hex.

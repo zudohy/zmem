@@ -262,52 +262,66 @@ func (s *Store) UpdateAtomStatus(ctx context.Context, id string, status domain.S
 		return fmt.Errorf("%w: use SupersedeAtom to write the superseded state", ErrInvalidStatusTransition)
 	}
 
-	now := time.Now().UTC()
 	return s.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		current, err := getAtomTx(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if current.Status == status {
-			return fmt.Errorf("%w: atom %s is already %s", ErrAtomStatusUnchanged, id, status)
-		}
-		if current.Status == domain.StatusSuperseded {
-			return fmt.Errorf("%w: atom %s is superseded", ErrInvalidStatusTransition, id)
-		}
-
-		var slot string
-		if status == domain.StatusActive {
-			slot, err = deriveSingleSlot(ctx, tx, current)
-			if err != nil {
-				return err
-			}
-		}
-		res, err := tx.ExecContext(ctx,
-			`UPDATE memory_atoms SET status = ?, single_slot = ?, updated_at = ? WHERE id = ?`,
-			string(status), nullString(slot), now.UnixMicro(), id)
-		if err != nil {
-			return classifyAtomWriteError(err)
-		}
-		affected, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("store: update atom %s status: %w", id, err)
-		}
-		if affected != 1 {
-			return fmt.Errorf("%w: %s", ErrAtomNotFound, id)
-		}
-		if status == domain.StatusActive {
-			if err := indexAtomFTS(ctx, tx, id, current.Text); err != nil {
-				return err
-			}
-		} else if err := unindexAtomFTS(ctx, tx, id); err != nil {
-			return err
-		}
-		return appendMemoryEvent(ctx, tx, id, current.NamespaceID, eventTypeForStatus(status), actor,
-			map[string]any{
-				"from": string(current.Status),
-				"to":   string(status),
-			}, now)
+		return updateAtomStatusTx(ctx, tx, id, status, actor)
 	})
+}
+
+// updateAtomStatusTx is the transaction body behind UpdateAtomStatus and
+// CommitAtomBatch. It validates the transition, moves the row without deleting
+// it, clears single_slot when leaving active, re-derives it on restore, keeps
+// the FTS projection in sync, and appends the matching memory event.
+func updateAtomStatusTx(ctx context.Context, tx *sql.Tx, id string, status domain.Status, actor string) error {
+	if tx == nil {
+		return fmt.Errorf("store: update atom status requires an open transaction")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	now := time.Now().UTC()
+	current, err := getAtomTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if current.Status == status {
+		return fmt.Errorf("%w: atom %s is already %s", ErrAtomStatusUnchanged, id, status)
+	}
+	if current.Status == domain.StatusSuperseded {
+		return fmt.Errorf("%w: atom %s is superseded", ErrInvalidStatusTransition, id)
+	}
+
+	var slot string
+	if status == domain.StatusActive {
+		slot, err = deriveSingleSlot(ctx, tx, current)
+		if err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE memory_atoms SET status = ?, single_slot = ?, updated_at = ? WHERE id = ?`,
+		string(status), nullString(slot), now.UnixMicro(), id)
+	if err != nil {
+		return classifyAtomWriteError(err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: update atom %s status: %w", id, err)
+	}
+	if affected != 1 {
+		return fmt.Errorf("%w: %s", ErrAtomNotFound, id)
+	}
+	if status == domain.StatusActive {
+		if err := indexAtomFTS(ctx, tx, id, current.Text); err != nil {
+			return err
+		}
+	} else if err := unindexAtomFTS(ctx, tx, id); err != nil {
+		return err
+	}
+	return appendMemoryEvent(ctx, tx, id, current.NamespaceID, eventTypeForStatus(status), actor,
+		map[string]any{
+			"from": string(current.Status),
+			"to":   string(status),
+		}, now)
 }
 
 // SupersedeAtom retires the active atom oldID and inserts next as the next

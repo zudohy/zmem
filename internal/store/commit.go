@@ -43,102 +43,156 @@ func (s *Store) CommitAtom(ctx context.Context, atom domain.Atom) (AtomCommitRes
 
 	var result AtomCommitResult
 	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		atom.RootID = atom.ID
-		atom.Version = 1
-		atom.Status = domain.StatusActive
-		atom.SupersedesID = ""
-		atom.SupersededBy = ""
-		atom.SingleSlot = ""
-		atom.Normalize()
-		if err := atom.Validate(); err != nil {
-			return err
-		}
-		if strings.TrimSpace(atom.ContentHash) == "" {
-			atom.ContentHash = contentHash(atom.Text)
-		}
-
-		// Exact hash dedup: the partial unique index allows at most one active
-		// row per namespace and content hash, so a matching row is the answer.
-		existing, found, err := findActiveAtomByContentHashTx(ctx, tx, atom.NamespaceID, atom.ContentHash)
-		if err != nil {
-			return err
-		}
-		if found {
-			result = AtomCommitResult{Atom: existing, Deduped: true}
-			return nil
-		}
-
-		// Canonical claim dedup: text may differ while the structured assertion
-		// is identical. Polarity and qualifiers stay in the key so a negation or
-		// a different time scope is never deduplicated away.
-		claimKey := canonicalClaimKeyOf(atom)
-		active, err := listActiveAtomsForClaimTx(ctx, tx, atom)
-		if err != nil {
-			return err
-		}
-		for _, candidate := range active {
-			if canonicalClaimKeyOf(candidate) == claimKey {
-				result = AtomCommitResult{Atom: candidate, Deduped: true}
-				return nil
-			}
-		}
-
-		// The registered cardinality decides the path. deriveSingleSlot returns
-		// the exact subject_entity_id||'|'||predicate slot only for a single
-		// predicate; unknown and multi predicates yield an empty slot.
-		slot, err := deriveSingleSlot(ctx, tx, atom)
-		if err != nil {
-			return err
-		}
-		if slot != "" {
-			old, found, err := findActiveAtomBySingleSlotTx(ctx, tx, atom.NamespaceID, slot)
-			if err != nil {
-				return err
-			}
-			if found {
-				stored, err := supersedeAtomTx(ctx, tx, old.ID, atom, atom.OwnerAgent)
-				if err != nil {
-					return err
-				}
-				result = AtomCommitResult{Atom: stored, SupersededID: old.ID}
-				return nil
-			}
-			stored, err := insertFreshAtomTx(ctx, tx, atom)
-			if err != nil {
-				return err
-			}
-			result = AtomCommitResult{Atom: stored}
-			return nil
-		}
-
-		// Multi cardinality: keep every active atom and record the conflicting
-		// ones before inserting the new row so the contradiction set contains
-		// only pre-existing atoms.
-		contradicts := make([]string, 0)
-		for _, candidate := range active {
-			if contradictsAtom(atom, candidate) {
-				contradicts = append(contradicts, candidate.ID)
-			}
-		}
-		stored, err := insertFreshAtomTx(ctx, tx, atom)
-		if err != nil {
-			return err
-		}
-		for _, existingID := range contradicts {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT OR IGNORE INTO atom_links (from_atom_id, to_atom_id, type, created_at)
-				 VALUES (?, ?, ?, ?)`,
-				stored.ID, existingID, string(domain.LinkContradicts), stored.RecordedAt.UnixMicro()); err != nil {
-				return fmt.Errorf("store: link contradiction %s -> %s: %w", stored.ID, existingID, err)
-			}
-		}
-		result = AtomCommitResult{Atom: stored, Contradicts: contradicts}
-		return nil
+		var err error
+		result, err = commitAtomTx(ctx, tx, atom)
+		return err
 	})
 	if err != nil {
 		return AtomCommitResult{}, err
 	}
 	return result, nil
+}
+
+// CommitAtomBatch applies lifecycle removals and atom additions in one write
+// transaction. Removals run first as soft-delete status transitions, which
+// clears single_slot before the additions are committed, so a re-extracted
+// claim can occupy a slot released in the same batch. Every add goes through
+// the same dedup/cardinality path as CommitAtom. Any error rolls back the whole
+// batch: no removal, atom, event, FTS, or link row from this call survives.
+//
+// removeIDs must name active atoms; an already-deleted or missing row fails the
+// batch. The returned results align with add in input order.
+func (s *Store) CommitAtomBatch(ctx context.Context, add []domain.Atom, removeIDs []string, actor string) ([]AtomCommitResult, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if len(add) == 0 && len(removeIDs) == 0 {
+		return []AtomCommitResult{}, nil
+	}
+
+	results := make([]AtomCommitResult, 0, len(add))
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		for _, id := range removeIDs {
+			if err := updateAtomStatusTx(ctx, tx, id, domain.StatusDeleted, actor); err != nil {
+				return err
+			}
+		}
+		for _, atom := range add {
+			result, err := commitAtomTx(ctx, tx, atom)
+			if err != nil {
+				return err
+			}
+			results = append(results, result)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// commitAtomTx is the transaction body behind CommitAtom and CommitAtomBatch.
+// It resets caller identity/lifecycle fields, then resolves exact-hash dedup,
+// canonical-claim dedup, single-cardinality supersede, or multi-cardinality
+// contradiction linking inside the caller's write transaction.
+func commitAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (AtomCommitResult, error) {
+	if tx == nil {
+		return AtomCommitResult{}, fmt.Errorf("store: commit atom requires an open transaction")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	atom.RootID = atom.ID
+	atom.Version = 1
+	atom.Status = domain.StatusActive
+	atom.SupersedesID = ""
+	atom.SupersededBy = ""
+	atom.SingleSlot = ""
+	atom.Normalize()
+	if err := atom.Validate(); err != nil {
+		return AtomCommitResult{}, err
+	}
+	if strings.TrimSpace(atom.ContentHash) == "" {
+		atom.ContentHash = contentHash(atom.Text)
+	}
+
+	// Exact hash dedup: the partial unique index allows at most one active
+	// row per namespace and content hash, so a matching row is the answer.
+	existing, found, err := findActiveAtomByContentHashTx(ctx, tx, atom.NamespaceID, atom.ContentHash)
+	if err != nil {
+		return AtomCommitResult{}, err
+	}
+	if found {
+		return AtomCommitResult{Atom: existing, Deduped: true}, nil
+	}
+
+	// Canonical claim dedup: text may differ while the structured assertion
+	// is identical. Polarity and qualifiers stay in the key so a negation or
+	// a different time scope is never deduplicated away.
+	claimKey := canonicalClaimKeyOf(atom)
+	active, err := listActiveAtomsForClaimTx(ctx, tx, atom)
+	if err != nil {
+		return AtomCommitResult{}, err
+	}
+	for _, candidate := range active {
+		if canonicalClaimKeyOf(candidate) == claimKey {
+			return AtomCommitResult{Atom: candidate, Deduped: true}, nil
+		}
+	}
+
+	// The registered cardinality decides the path. deriveSingleSlot returns
+	// the exact subject_entity_id||'|'||predicate slot only for a single
+	// predicate; unknown and multi predicates yield an empty slot.
+	slot, err := deriveSingleSlot(ctx, tx, atom)
+	if err != nil {
+		return AtomCommitResult{}, err
+	}
+	if slot != "" {
+		old, found, err := findActiveAtomBySingleSlotTx(ctx, tx, atom.NamespaceID, slot)
+		if err != nil {
+			return AtomCommitResult{}, err
+		}
+		if found {
+			stored, err := supersedeAtomTx(ctx, tx, old.ID, atom, atom.OwnerAgent)
+			if err != nil {
+				return AtomCommitResult{}, err
+			}
+			return AtomCommitResult{Atom: stored, SupersededID: old.ID}, nil
+		}
+		stored, err := insertFreshAtomTx(ctx, tx, atom)
+		if err != nil {
+			return AtomCommitResult{}, err
+		}
+		return AtomCommitResult{Atom: stored}, nil
+	}
+
+	// Multi cardinality: keep every active atom and record the conflicting
+	// ones before inserting the new row so the contradiction set contains
+	// only pre-existing atoms.
+	contradicts := make([]string, 0)
+	for _, candidate := range active {
+		if contradictsAtom(atom, candidate) {
+			contradicts = append(contradicts, candidate.ID)
+		}
+	}
+	stored, err := insertFreshAtomTx(ctx, tx, atom)
+	if err != nil {
+		return AtomCommitResult{}, err
+	}
+	for _, existingID := range contradicts {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO atom_links (from_atom_id, to_atom_id, type, created_at)
+			 VALUES (?, ?, ?, ?)`,
+			stored.ID, existingID, string(domain.LinkContradicts), stored.RecordedAt.UnixMicro()); err != nil {
+			return AtomCommitResult{}, fmt.Errorf("store: link contradiction %s -> %s: %w", stored.ID, existingID, err)
+		}
+	}
+	return AtomCommitResult{Atom: stored, Contradicts: contradicts}, nil
 }
 
 // findActiveAtomByContentHashTx loads the active atom holding hash in the
