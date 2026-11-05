@@ -1,0 +1,492 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"memory-core/internal/daemon"
+	"memory-core/internal/domain"
+	"memory-core/internal/store"
+)
+
+type cliResult struct {
+	code   int
+	stdout string
+	stderr string
+}
+
+func runCLI(args ...string) cliResult {
+	var stdout, stderr bytes.Buffer
+	code := Run(args, &stdout, &stderr)
+	return cliResult{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+func decodeAs[T any](t *testing.T, raw string) T {
+	t.Helper()
+	var value T
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		t.Fatalf("decode JSON %q: %v", raw, err)
+	}
+	return value
+}
+
+func TestCLI(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+
+	// init
+	initRun := runCLI("--home", home, "--json", "init")
+	if initRun.code != 0 {
+		t.Fatalf("init exit = %d, stderr = %s", initRun.code, initRun.stderr)
+	}
+	initDoc := decodeAs[initResponse](t, initRun.stdout)
+	if !initDoc.Initialized || initDoc.NamespaceID != defaultNamespace || initDoc.AgentID != defaultAgent {
+		t.Fatalf("init document = %#v", initDoc)
+	}
+	for _, name := range []string{runtimeFileName, databaseName} {
+		if _, err := os.Stat(filepath.Join(home, name)); err != nil {
+			t.Fatalf("%s missing after init: %v", name, err)
+		}
+	}
+
+	runtimeCfg, err := daemon.LoadRuntimeConfig(filepath.Join(home, runtimeFileName))
+	if err != nil {
+		t.Fatalf("LoadRuntimeConfig: %v", err)
+	}
+	token := runtimeCfg.Agents[defaultAgent]
+	if strings.TrimSpace(token) == "" {
+		t.Fatal("runtime token is empty")
+	}
+	rawToken, err := hex.DecodeString(token)
+	if err != nil || len(rawToken) != 32 {
+		t.Fatalf("runtime token = %q, want 32 random bytes hex", token)
+	}
+
+	st, err := store.Open(filepath.Join(home, databaseName))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	agent, err := st.GetAgent(context.Background(), defaultAgent)
+	if err != nil {
+		t.Fatalf("GetAgent: %v", err)
+	}
+	_ = st.Close()
+	expectedHash := sha256.Sum256([]byte(token))
+	if agent.TokenHash != hex.EncodeToString(expectedHash[:]) {
+		t.Fatal("main agent token hash does not match the runtime token")
+	}
+
+	// second init is refused actionably
+	secondInit := runCLI("--json", "init", "--home", home)
+	if secondInit.code == 0 {
+		t.Fatal("second init succeeded")
+	}
+	initErr := decodeAs[errorEnvelope](t, secondInit.stderr)
+	if initErr.Error.Code != "already_initialized" || !strings.Contains(initErr.Error.Message, "already initialized") {
+		t.Fatalf("second init error = %#v", initErr.Error)
+	}
+
+	// Keep every data command in direct mode even if something happens to
+	// listen on the default port on this machine.
+	runtimeCfg.Addr = "127.0.0.1:1"
+	rewritten, err := json.Marshal(runtimeCfg)
+	if err != nil {
+		t.Fatalf("marshal runtime: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(home, runtimeFileName), rewritten, 0o600); err != nil {
+		t.Fatalf("rewrite runtime: %v", err)
+	}
+
+	// add
+	addRun := runCLI("--home", home, "add", "Alice prefers dark mode.", "--json")
+	if addRun.code != 0 {
+		t.Fatalf("add exit = %d, stderr = %s", addRun.code, addRun.stderr)
+	}
+	addDoc := decodeAs[addResponse](t, addRun.stdout)
+	if len(addDoc.Atoms) != 1 {
+		t.Fatalf("add atoms = %#v", addDoc.Atoms)
+	}
+	atomID := addDoc.Atoms[0].ID
+	if atomID == "" || addDoc.SourceEventID == "" {
+		t.Fatalf("add document = %#v", addDoc)
+	}
+
+	// search
+	searchRun := runCLI("--json", "--home", home, "search", "dark", "--limit", "5")
+	if searchRun.code != 0 {
+		t.Fatalf("search exit = %d, stderr = %s", searchRun.code, searchRun.stderr)
+	}
+	searchDoc := decodeAs[searchResponse](t, searchRun.stdout)
+	if !containsHit(searchDoc.Hits, atomID) {
+		t.Fatalf("search hits = %#v, want %s", searchDoc.Hits, atomID)
+	}
+
+	// get and list
+	getRun := runCLI("--home", home, "--json", "get", atomID)
+	if getRun.code != 0 {
+		t.Fatalf("get exit = %d, stderr = %s", getRun.code, getRun.stderr)
+	}
+	if got := decodeAs[atomResponse](t, getRun.stdout); got.Atom.ID != atomID || !strings.Contains(got.Atom.Text, "dark") {
+		t.Fatalf("get atom = %#v", got.Atom)
+	}
+	listRun := runCLI("--home", home, "--json", "list")
+	if listRun.code != 0 {
+		t.Fatalf("list exit = %d, stderr = %s", listRun.code, listRun.stderr)
+	}
+	if !containsAtom(decodeAs[atomListResponse](t, listRun.stdout).Atoms, atomID) {
+		t.Fatalf("default list does not contain %s", atomID)
+	}
+
+	// export while the atom is active
+	archive := filepath.Join(t.TempDir(), "snapshot.mem")
+	exportRun := runCLI("--home", home, "--json", "export", archive)
+	if exportRun.code != 0 {
+		t.Fatalf("export exit = %d, stderr = %s", exportRun.code, exportRun.stderr)
+	}
+	exportDoc := decodeAs[exportResponse](t, exportRun.stdout)
+	if exportDoc.Bytes <= 0 {
+		t.Fatalf("export bytes = %d", exportDoc.Bytes)
+	}
+	if info, err := os.Stat(archive); err != nil || info.Size() == 0 {
+		t.Fatalf("archive missing or empty: info=%v err=%v", info, err)
+	}
+
+	// update expired then active, then soft delete
+	for _, status := range []string{"expired", "active"} {
+		updateRun := runCLI("--home", home, "update", atomID, "--status", status, "--json")
+		if updateRun.code != 0 {
+			t.Fatalf("update %s exit = %d, stderr = %s", status, updateRun.code, updateRun.stderr)
+		}
+		if got := decodeAs[atomResponse](t, updateRun.stdout); got.Atom.Status != status {
+			t.Fatalf("update %s returned status %q", status, got.Atom.Status)
+		}
+	}
+	deleteRun := runCLI("--home", home, "--json", "delete", atomID)
+	if deleteRun.code != 0 {
+		t.Fatalf("delete exit = %d, stderr = %s", deleteRun.code, deleteRun.stderr)
+	}
+	if got := decodeAs[atomResponse](t, deleteRun.stdout); got.Atom.Status != string(domain.StatusDeleted) {
+		t.Fatalf("delete returned status %q", got.Atom.Status)
+	}
+	afterDelete := runCLI("--home", home, "--json", "list")
+	if afterDelete.code != 0 {
+		t.Fatalf("list after delete exit = %d, stderr = %s", afterDelete.code, afterDelete.stderr)
+	}
+	if containsAtom(decodeAs[atomListResponse](t, afterDelete.stdout).Atoms, atomID) {
+		t.Fatal("deleted atom still appears in the default list")
+	}
+	inactiveList := runCLI("--home", home, "--json", "list", "--include-inactive")
+	if inactiveList.code != 0 {
+		t.Fatalf("inactive list exit = %d, stderr = %s", inactiveList.code, inactiveList.stderr)
+	}
+	if !containsAtom(decodeAs[atomListResponse](t, inactiveList.stdout).Atoms, atomID) {
+		t.Fatal("inactive list does not include the soft-deleted atom")
+	}
+
+	// doctor
+	doctorRun := runCLI("--home", home, "--json", "doctor")
+	if doctorRun.code != 0 {
+		t.Fatalf("doctor exit = %d, stderr = %s", doctorRun.code, doctorRun.stderr)
+	}
+	doctorDoc := decodeAs[doctorResponse](t, doctorRun.stdout)
+	if doctorDoc.Status != "ok" || doctorDoc.Integrity != "ok" || doctorDoc.Counts["atoms"] < 1 {
+		t.Fatalf("doctor document = %#v", doctorDoc)
+	}
+
+	// import --force restores the exported snapshot
+	importRun := runCLI("--home", home, "--json", "import", archive, "--force")
+	if importRun.code != 0 {
+		t.Fatalf("import exit = %d, stderr = %s", importRun.code, importRun.stderr)
+	}
+	if imported := decodeAs[importResponse](t, importRun.stdout); !imported.Imported || imported.SchemaVersion <= 0 {
+		t.Fatalf("import document = %#v", imported)
+	}
+	restored := runCLI("--home", home, "--json", "get", atomID)
+	if restored.code != 0 {
+		t.Fatalf("get after import exit = %d, stderr = %s", restored.code, restored.stderr)
+	}
+	if got := decodeAs[atomResponse](t, restored.stdout); got.Atom.Status != string(domain.StatusActive) {
+		t.Fatalf("imported atom status = %q, want active", got.Atom.Status)
+	}
+
+	// reextract dry run
+	reextractRun := runCLI("--home", home, "--json", "reextract", "--source", addDoc.SourceEventID)
+	if reextractRun.code != 0 {
+		t.Fatalf("reextract exit = %d, stderr = %s", reextractRun.code, reextractRun.stderr)
+	}
+	reextractDoc := decodeAs[reextractResponse](t, reextractRun.stdout)
+	if reextractDoc.Apply || reextractDoc.SourceEventID != addDoc.SourceEventID {
+		t.Fatalf("reextract document = %#v", reextractDoc)
+	}
+	if !containsString(reextractDoc.Unchanged, atomID) {
+		t.Fatalf("reextract unchanged = %#v, want %s", reextractDoc.Unchanged, atomID)
+	}
+
+	// prune soft-expires a due atom but keeps every event
+	pruneID := insertExpiredTestAtom(t, filepath.Join(home, databaseName))
+	beforeEvents := listEventSeqs(t, filepath.Join(home, databaseName))
+	pruneRun := runCLI("--home", home, "--json", "prune")
+	if pruneRun.code != 0 {
+		t.Fatalf("prune exit = %d, stderr = %s", pruneRun.code, pruneRun.stderr)
+	}
+	pruneDoc := decodeAs[pruneResponse](t, pruneRun.stdout)
+	if pruneDoc.Expired != 1 || !containsString(pruneDoc.Atoms, pruneID) {
+		t.Fatalf("prune document = %#v", pruneDoc)
+	}
+	afterStore, err := store.Open(filepath.Join(home, databaseName))
+	if err != nil {
+		t.Fatalf("reopen store after prune: %v", err)
+	}
+	prunedAtom, err := afterStore.GetAtom(context.Background(), pruneID)
+	if err != nil {
+		t.Fatalf("GetAtom after prune: %v", err)
+	}
+	if prunedAtom.Status != domain.StatusExpired {
+		t.Fatalf("pruned atom status = %q, want expired", prunedAtom.Status)
+	}
+	if _, err := afterStore.GetSourceEvent(context.Background(), addDoc.SourceEventID); err != nil {
+		t.Fatalf("source event removed by prune: %v", err)
+	}
+	afterEvents, err := afterStore.ListEvents(context.Background(), store.EventFilter{})
+	if err != nil {
+		t.Fatalf("ListEvents after prune: %v", err)
+	}
+	_ = afterStore.Close()
+	for seq := range beforeEvents {
+		if !containsInt64(eventSeqs(afterEvents), seq) {
+			t.Fatalf("prune removed memory event %d", seq)
+		}
+	}
+
+	// daemon status on an untouched home
+	freshHome := filepath.Join(t.TempDir(), "fresh")
+	statusRun := runCLI("--home", freshHome, "--json", "daemon", "status")
+	if statusRun.code != 0 {
+		t.Fatalf("status exit = %d, stderr = %s", statusRun.code, statusRun.stderr)
+	}
+	statusDoc := decodeAs[daemonStatusResponse](t, statusRun.stdout)
+	if statusDoc.Running || statusDoc.Initialized || statusDoc.PID != 0 {
+		t.Fatalf("fresh status = %#v", statusDoc)
+	}
+
+	// daemon stop when down is a non-zero, actionable error
+	stopRun := runCLI("--home", freshHome, "daemon", "stop", "--json")
+	if stopRun.code == 0 {
+		t.Fatal("daemon stop succeeded while down")
+	}
+	stopErr := decodeAs[errorEnvelope](t, stopRun.stderr)
+	if stopErr.Error.Code != "not_running" || !strings.Contains(stopErr.Error.Message, "mem daemon start") {
+		t.Fatalf("stop error = %#v", stopErr.Error)
+	}
+
+	t.Run("daemon-aware search uses HTTP", func(t *testing.T) {
+		serverHome := filepath.Join(t.TempDir(), "server-home")
+		if err := os.MkdirAll(serverHome, 0o700); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+		token := "cli-proof-token-3f9c"
+		otherStore := seedHTTPProofStore(t, token)
+		server, err := daemon.New(otherStore, daemon.Config{Tokens: map[string]string{defaultAgent: token}})
+		if err != nil {
+			t.Fatalf("daemon.New: %v", err)
+		}
+		ts := httptest.NewServer(server.Handler())
+		t.Cleanup(func() { _ = server.Close() })
+		t.Cleanup(ts.Close)
+
+		cfg := daemon.RuntimeConfig{
+			Version: 1,
+			Addr:    strings.TrimPrefix(ts.URL, "http://"),
+			Agents:  map[string]string{defaultAgent: token},
+		}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatalf("marshal runtime: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(serverHome, runtimeFileName), raw, 0o600); err != nil {
+			t.Fatalf("write runtime: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(serverHome, databaseName)); !os.IsNotExist(err) {
+			t.Fatalf("proof home unexpectedly has a database: %v", err)
+		}
+
+		proofRun := runCLI("--home", serverHome, "--json", "search", "cobalt")
+		if proofRun.code != 0 {
+			t.Fatalf("HTTP search exit = %d, stderr = %s", proofRun.code, proofRun.stderr)
+		}
+		proofDoc := decodeAs[searchResponse](t, proofRun.stdout)
+		if !containsHit(proofDoc.Hits, "server-atom-1") {
+			t.Fatalf("HTTP search hits = %#v", proofDoc.Hits)
+		}
+	})
+}
+
+func containsHit(hits []searchHitJSON, id string) bool {
+	for _, hit := range hits {
+		if hit.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAtom(atoms []atomJSON, id string) bool {
+	for _, atom := range atoms {
+		if atom.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func containsInt64(values []int64, want int64) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func listEventSeqs(t *testing.T, dbPath string) map[int64]struct{} {
+	t.Helper()
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	events, err := st.ListEvents(context.Background(), store.EventFilter{})
+	if err != nil {
+		_ = st.Close()
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("store.Close: %v", err)
+	}
+	seqs := make(map[int64]struct{}, len(events))
+	for _, event := range events {
+		seqs[event.Seq] = struct{}{}
+	}
+	return seqs
+}
+
+func eventSeqs(events []domain.MemoryEvent) []int64 {
+	seqs := make([]int64, 0, len(events))
+	for _, event := range events {
+		seqs = append(seqs, event.Seq)
+	}
+	return seqs
+}
+
+func insertExpiredTestAtom(t *testing.T, dbPath string) string {
+	t.Helper()
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	id := "prune-atom-1"
+	text := "This temporary note expires."
+	now := time.Now().UTC()
+	recordedAt := now.Add(-2 * time.Hour)
+	expires := now.Add(-time.Hour)
+	atom := domain.Atom{
+		ID:          id,
+		RootID:      id,
+		Version:     1,
+		NamespaceID: defaultNamespace,
+		OwnerAgent:  defaultAgent,
+		Visibility:  domain.VisibilityNamespace,
+		Kind:        domain.KindNote,
+		Text:        text,
+		Claim: domain.Claim{
+			Subject:    domain.EntityRef{Name: "user"},
+			Predicate:  "note",
+			Object:     domain.ClaimObject{Literal: text, LiteralType: domain.LiteralText},
+			Qualifiers: map[string]string{},
+			Polarity:   domain.PolarityPositive,
+		},
+		Evidence:   domain.Evidence{Span: text},
+		Trust:      domain.TrustUser,
+		Confidence: 0.3,
+		Importance: 0.2,
+		Status:     domain.StatusActive,
+		RecordedAt: recordedAt,
+		ExpiresAt:  &expires,
+	}
+	if _, err := st.InsertAtom(context.Background(), atom); err != nil {
+		_ = st.Close()
+		t.Fatalf("InsertAtom: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("store.Close: %v", err)
+	}
+	return id
+}
+
+func seedHTTPProofStore(t *testing.T, token string) *store.Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "memory.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := st.CreateNamespace(ctx, domain.Namespace{ID: defaultNamespace, Name: defaultNamespace}); err != nil {
+		_ = st.Close()
+		t.Fatalf("CreateNamespace: %v", err)
+	}
+	hash := sha256.Sum256([]byte(token))
+	if _, err := st.CreateAgent(ctx, domain.Agent{
+		ID:          defaultAgent,
+		NamespaceID: defaultNamespace,
+		Name:        defaultAgent,
+		TokenHash:   hex.EncodeToString(hash[:]),
+	}); err != nil {
+		_ = st.Close()
+		t.Fatalf("CreateAgent: %v", err)
+	}
+	text := "Server side cobalt lantern."
+	atom := domain.Atom{
+		ID:          "server-atom-1",
+		RootID:      "server-atom-1",
+		Version:     1,
+		NamespaceID: defaultNamespace,
+		OwnerAgent:  defaultAgent,
+		Visibility:  domain.VisibilityNamespace,
+		Kind:        domain.KindNote,
+		Text:        text,
+		Claim: domain.Claim{
+			Subject:    domain.EntityRef{Name: "user"},
+			Predicate:  "note",
+			Object:     domain.ClaimObject{Literal: text, LiteralType: domain.LiteralText},
+			Qualifiers: map[string]string{},
+			Polarity:   domain.PolarityPositive,
+		},
+		Evidence:   domain.Evidence{Span: text},
+		Trust:      domain.TrustUser,
+		Confidence: 0.3,
+		Importance: 0.2,
+		Status:     domain.StatusActive,
+		RecordedAt: time.Now().UTC(),
+	}
+	if _, err := st.InsertAtom(ctx, atom); err != nil {
+		_ = st.Close()
+		t.Fatalf("InsertAtom: %v", err)
+	}
+	return st
+}

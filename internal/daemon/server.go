@@ -153,11 +153,26 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 			methodNotAllowed(w, "GET, POST")
 		}
 	case r.URL.Path == "/v1/atoms":
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w, http.MethodGet)
+		switch r.Method {
+		case http.MethodGet:
+			s.handleAtomList(w, r, agent)
+		case http.MethodPost:
+			s.handleAtomCreate(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, POST")
+		}
+	case r.URL.Path == "/v1/reextract":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
 			return
 		}
-		s.handleAtomList(w, r, agent)
+		s.handleReextract(w, r, agent)
+	case r.URL.Path == "/v1/prune":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handlePrune(w, r, agent)
 	case len(r.URL.Path) > len("/v1/atoms/") && r.URL.Path[:len("/v1/atoms/")] == "/v1/atoms/":
 		switch r.Method {
 		case http.MethodGet:
