@@ -1,0 +1,23 @@
+# Local databases (all variants of the SQLite file)
+*.db
+*.db-wal
+*.db-shm
+
+# Build output
+dist/
+*.test
+*.out
+
+# Plugin dependencies
+plugin/node_modules/
+
+# Agent evidence and local state
+.omo/evidence/
+
+# Memory dumps and stray binaries
+*.mem
+*.exe
+
+# Secrets and local configuration
+.env
+.env.*
