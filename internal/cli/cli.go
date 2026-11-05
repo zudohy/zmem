@@ -50,7 +50,8 @@ Global flags (accepted before or after the command):
 
 Home layout:
   <home>/memory.db     SQLite store (WAL)
-  <home>/runtime.json  daemon address and per-agent plaintext tokens
+  <home>/runtime.json  daemon address, pid, and per-agent plaintext tokens
+  <home>/mem.lock      exclusive daemon lock
   <home>/daemon.pid    running daemon pid
   <home>/daemon.log    daemon stdout/stderr
 
@@ -67,6 +68,7 @@ Commands:
   reextract --source <event-id> [--apply] Diff or apply extraction for one event
   doctor                                 Check integrity and report counts
   prune                                  Soft-expire atoms whose TTL has passed
+  daemon                                 Run the foreground daemon (exclusive lock)
   daemon start|stop|status               Manage the local daemon
 
 Exit codes: 0 success, 1 runtime error, 2 usage error.

@@ -5,10 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -24,19 +24,28 @@ import (
 	"memory-core/internal/store"
 )
 
-// home file names. RuntimeConfig, memory.db, daemon.pid, and daemon.log are the
-// whole on-disk contract.
+// home file names. RuntimeConfig, memory.db, mem.lock, daemon.pid, and
+// daemon.log are the whole on-disk contract.
 const (
 	runtimeFileName = "runtime.json"
 	databaseName    = "memory.db"
 	pidFileName     = "daemon.pid"
 	logFileName     = "daemon.log"
+	lockFileName    = "mem.lock"
+
+	// attachTimeout bounds how long a daemon that lost the lock race waits for
+	// the winner to publish a healthy runtime.json.
+	attachTimeout = 10 * time.Second
+	// daemonStartTimeout bounds how long `daemon start` waits for a spawned or
+	// already-starting daemon to become healthy.
+	daemonStartTimeout = 10 * time.Second
 )
 
 func (a *app) runtimePath() string { return filepath.Join(a.home, runtimeFileName) }
 func (a *app) dbPath() string      { return filepath.Join(a.home, databaseName) }
 func (a *app) pidPath() string     { return filepath.Join(a.home, pidFileName) }
 func (a *app) logPath() string     { return filepath.Join(a.home, logFileName) }
+func (a *app) lockPath() string    { return filepath.Join(a.home, lockFileName) }
 
 // cmdInit creates the home, migrates the store, provisions the default
 // namespace and main agent, and writes runtime.json. It refuses to overwrite an
@@ -123,11 +132,10 @@ func cmdInit(a *app, args []string) error {
 		Addr:    daemon.DefaultAddr,
 		Agents:  map[string]string{defaultAgent: token},
 	}
-	if err := writeRuntimeConfig(a.runtimePath(), cfg); err != nil {
+	if err := daemon.WriteRuntimeConfig(a.runtimePath(), cfg); err != nil {
 		cleanup()
 		return failf("init_failed", "runtime.json could not be written")
 	}
-	_ = chmodIfExists(a.runtimePath(), 0o600)
 
 	document := initResponse{
 		Initialized: true,
@@ -249,10 +257,11 @@ func healthy(addr string) bool {
 	return payload.Status == "ok"
 }
 
-// cmdDaemon dispatches the daemon lifecycle subcommands.
+// cmdDaemon dispatches the daemon lifecycle. With no subcommand the current
+// process becomes the foreground daemon and owns the exclusive lock.
 func cmdDaemon(a *app, args []string) error {
 	if len(args) == 0 {
-		return usagef("daemon requires start, stop, or status")
+		return runDaemonForeground(a)
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -264,7 +273,7 @@ func cmdDaemon(a *app, args []string) error {
 	case "status":
 		return cmdDaemonStatus(a, rest)
 	default:
-		return usagef("unknown daemon command %q (want start, stop, or status)", sub)
+		return usagef("unknown daemon command %q (want no subcommand, start, stop, or status)", sub)
 	}
 }
 
@@ -283,7 +292,10 @@ func cmdDaemonStatus(a *app, args []string) error {
 	addr := runtimeAddr(cfg)
 	running := initialized && hasRuntime && healthy(addr)
 	pid := 0
-	if running {
+	if hasRuntime {
+		pid = cfg.PID
+	}
+	if pid <= 0 {
 		if value, pidErr := readPID(a.pidPath()); pidErr == nil {
 			pid = value
 		}
@@ -308,8 +320,9 @@ func cmdDaemonStatus(a *app, args []string) error {
 	})
 }
 
-// cmdDaemonStart spawns the current executable as a hidden __serve child and
-// waits for its health endpoint before reporting success.
+// cmdDaemonStart spawns the current executable as a detached foreground daemon
+// and waits until a healthy runtime.json is observable. The child owns the
+// lock and publishes the actual listener address, which may be ephemeral.
 func cmdDaemonStart(a *app, args []string) error {
 	if len(args) > 0 {
 		return usagef("daemon start takes no arguments")
@@ -321,11 +334,13 @@ func cmdDaemonStart(a *app, args []string) error {
 	if !hasRuntime {
 		return failf("not_initialized", "memory home is not initialized; run mem init")
 	}
-	addr := runtimeAddr(cfg)
-	if healthy(addr) {
-		pid, _ := readPID(a.pidPath())
-		return a.respond(daemonStartResponse{Started: false, Running: true, Addr: addr, PID: pid}, func(w io.Writer) {
-			fmt.Fprintf(w, "daemon already running at %s (pid %d)\n", addr, pid)
+	if healthy(runtimeAddr(cfg)) {
+		pid := cfg.PID
+		if pid <= 0 {
+			pid, _ = readPID(a.pidPath())
+		}
+		return a.respond(daemonStartResponse{Started: false, Running: true, Addr: runtimeAddr(cfg), PID: pid}, func(w io.Writer) {
+			fmt.Fprintf(w, "daemon already running at %s (pid %d)\n", runtimeAddr(cfg), pid)
 		})
 	}
 
@@ -339,7 +354,8 @@ func cmdDaemonStart(a *app, args []string) error {
 	}
 	_ = chmodIfExists(a.logPath(), 0o600)
 
-	command := exec.Command(executable, "__serve", "--home", a.home)
+	command := exec.Command(executable, "--home", a.home, "daemon")
+	detachProcess(command)
 	command.Stdout = logFile
 	command.Stderr = logFile
 	command.Stdin = nil
@@ -349,45 +365,57 @@ func cmdDaemonStart(a *app, args []string) error {
 	}
 	_ = logFile.Close()
 
-	pid := command.Process.Pid
-	if err := writePID(a.pidPath(), pid); err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
-		return failf("start_failed", "daemon.pid could not be written")
-	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	for !healthy(addr) {
+	deadline := time.Now().Add(daemonStartTimeout)
+	for {
+		current, loaded, loadErr := a.loadRuntime()
+		if loadErr == nil && loaded {
+			addr := runtimeAddr(current)
+			if healthy(addr) {
+				pid := current.PID
+				if pid <= 0 {
+					pid = command.Process.Pid
+				}
+				_ = command.Process.Release()
+				return a.respond(daemonStartResponse{Started: true, Running: true, Addr: addr, PID: pid}, func(w io.Writer) {
+					fmt.Fprintf(w, "daemon started at %s (pid %d)\n", addr, pid)
+				})
+			}
+		}
 		if time.Now().After(deadline) {
 			_ = command.Process.Kill()
 			_ = command.Wait()
-			_ = os.Remove(a.pidPath())
 			return failf("start_failed", "daemon did not become healthy; check daemon.log for details")
 		}
-		time.Sleep(50 * time.Millisecond)
+		timer := time.NewTimer(50 * time.Millisecond)
+		<-timer.C
 	}
-	_ = command.Process.Release()
-
-	return a.respond(daemonStartResponse{Started: true, Running: true, Addr: addr, PID: pid}, func(w io.Writer) {
-		fmt.Fprintf(w, "daemon started at %s (pid %d)\n", addr, pid)
-	})
 }
 
-// cmdDaemonStop kills the pid recorded in daemon.pid. A stale or missing pid
-// produces an actionable non-zero error.
+// cmdDaemonStop force-kills the pid recorded in runtime.json, falling back to
+// daemon.pid. Tokens in runtime.json are left untouched.
 func cmdDaemonStop(a *app, args []string) error {
 	if len(args) > 0 {
 		return usagef("daemon stop takes no arguments")
 	}
-	pid, err := readPID(a.pidPath())
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			if cfg, hasRuntime, loadErr := a.loadRuntime(); loadErr == nil && hasRuntime && healthy(runtimeAddr(cfg)) {
-				return failf("stop_failed", "daemon is running but daemon.pid is missing; stop it manually")
-			}
-			return failf("not_running", "daemon is not running; start it with mem daemon start")
+
+	cfg, hasRuntime, loadErr := a.loadRuntime()
+	if loadErr != nil {
+		return loadErr
+	}
+	pid := 0
+	if hasRuntime {
+		pid = cfg.PID
+	}
+	if pid <= 0 {
+		if value, err := readPID(a.pidPath()); err == nil {
+			pid = value
 		}
-		return failf("stop_failed", "daemon.pid is invalid; remove it and retry")
+	}
+	if pid <= 0 {
+		if hasRuntime && healthy(runtimeAddr(cfg)) {
+			return failf("stop_failed", "daemon is running but its pid is unknown; stop it manually")
+		}
+		return failf("not_running", "daemon is not running; start it with mem daemon start")
 	}
 
 	process, err := os.FindProcess(pid)
@@ -406,8 +434,8 @@ func cmdDaemonStop(a *app, args []string) error {
 	})
 }
 
-// cmdServe is the hidden child process: it opens the store, runs the daemon,
-// and shuts down cleanly on SIGINT or SIGTERM.
+// cmdServe is the hidden compatibility entry point. It routes to the same
+// lock-guarded foreground path so `daemon start` cannot bypass the lock.
 func cmdServe(a *app, args []string) error {
 	positionals, _, _, err := parseCommandArgs(args, nil, nil)
 	if err != nil {
@@ -416,11 +444,32 @@ func cmdServe(a *app, args []string) error {
 	if len(positionals) > 0 {
 		return usagef("__serve takes no positional arguments")
 	}
-	if _, hasRuntime, err := a.loadRuntime(); err != nil {
+	return runDaemonForeground(a)
+}
+
+// runDaemonForeground is the only code that may create a listener. It takes
+// the exclusive home lock first; a loser waits for the winner's runtime.json to
+// become healthy and exits as an attach, never opening a second listener.
+func runDaemonForeground(a *app) error {
+	cfg, hasRuntime, err := a.loadRuntime()
+	if err != nil {
 		return err
-	} else if !hasRuntime {
+	}
+	if !hasRuntime {
 		return failf("not_initialized", "memory home is not initialized; run mem init")
 	}
+	if !hasAgentToken(cfg.Agents) {
+		return failf("runtime_invalid", "runtime.json has no agent token; re-run mem init")
+	}
+
+	lock, err := acquireDaemonLock(a.lockPath())
+	if err != nil {
+		if errors.Is(err, ErrDaemonLockBusy) {
+			return a.waitForExistingDaemon(attachTimeout)
+		}
+		return failf("daemon_failed", "daemon lock could not be acquired; check permissions on %s", a.lockPath())
+	}
+	defer func() { _ = lock.Close() }()
 
 	st, err := store.Open(a.dbPath())
 	if err != nil {
@@ -432,9 +481,64 @@ func cmdServe(a *app, args []string) error {
 		return failf("daemon_failed", "daemon could not start")
 	}
 
+	listener, err := net.Listen("tcp", server.Addr())
+	if err != nil {
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			_ = server.Close()
+			return failf("daemon_failed", "daemon could not bind a loopback address")
+		}
+	}
+
+	httpServer := &http.Server{
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- httpServer.Serve(listener) }()
+
+	next := cfg
+	if next.Version <= 0 {
+		next.Version = 1
+	}
+	next.Addr = listener.Addr().String()
+	next.PID = os.Getpid()
+	if next.Agents == nil {
+		next.Agents = map[string]string{}
+	}
+	if err := daemon.WriteRuntimeConfig(a.runtimePath(), next); err != nil {
+		_ = listener.Close()
+		_ = server.Close()
+		return failf("daemon_failed", "runtime.json could not be written")
+	}
+	if err := writePID(a.pidPath(), os.Getpid()); err != nil {
+		_ = listener.Close()
+		_ = server.Close()
+		return failf("daemon_failed", "daemon.pid could not be written")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	runErr := server.Run(ctx)
+
+	var runErr error
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownErr := httpServer.Shutdown(shutdownCtx)
+		cancel()
+		serveResult := <-serveErr
+		if shutdownErr != nil {
+			runErr = shutdownErr
+		} else if serveResult != nil && !errors.Is(serveResult, http.ErrServerClosed) {
+			runErr = serveResult
+		}
+	case serveResult := <-serveErr:
+		if serveResult != nil && !errors.Is(serveResult, http.ErrServerClosed) {
+			runErr = serveResult
+		}
+	}
+
+	_ = httpServer.Close()
 	closeErr := server.Close()
 	removeOwnPID(a)
 	if runErr != nil {
@@ -444,6 +548,35 @@ func cmdServe(a *app, args []string) error {
 		return failf("daemon_failed", "memory store could not be closed")
 	}
 	return nil
+}
+
+func hasAgentToken(agents map[string]string) bool {
+	for agentID, token := range agents {
+		if strings.TrimSpace(agentID) != "" && strings.TrimSpace(token) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// waitForExistingDaemon is the loser path: poll the shared runtime.json until
+// the lock owner publishes a healthy listener, or fail with an actionable lock
+// error. It never opens a store or a listener.
+func (a *app) waitForExistingDaemon(timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		cfg, hasRuntime, err := a.loadRuntime()
+		if err == nil && hasRuntime && cfg.PID > 0 && healthy(runtimeAddr(cfg)) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return failf("daemon_locked",
+				"another memory daemon holds %s but did not become healthy; check %s or stop it and retry",
+				a.lockPath(), a.logPath())
+		}
+		timer := time.NewTimer(50 * time.Millisecond)
+		<-timer.C
+	}
 }
 
 // removeOwnPID removes daemon.pid only when it still names this process.
@@ -457,24 +590,6 @@ func removeOwnPID(a *app) {
 		return
 	}
 	_ = os.Remove(a.pidPath())
-}
-
-// writeRuntimeConfig writes runtime.json through a temp file and rename.
-func writeRuntimeConfig(path string, cfg daemon.RuntimeConfig) error {
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(temp, path); err != nil {
-		_ = os.Remove(temp)
-		return err
-	}
-	return nil
 }
 
 // readPID parses daemon.pid. A missing file returns os.ErrNotExist.

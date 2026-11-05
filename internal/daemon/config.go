@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -29,10 +31,13 @@ const (
 )
 
 // RuntimeConfig is the on-disk runtime.json contract. Agents maps an agent id
-// to the local bearer token that agent presents over HTTP.
+// to the local bearer token that agent presents over HTTP. PID names the
+// process that currently owns the daemon listener; it is informational and
+// omitted while the daemon is down.
 type RuntimeConfig struct {
 	Version int               `json:"version"`
 	Addr    string            `json:"addr"`
+	PID     int               `json:"pid,omitempty"`
 	Agents  map[string]string `json:"agents"`
 }
 
@@ -54,6 +59,74 @@ func LoadRuntimeConfig(path string) (RuntimeConfig, error) {
 		cfg.Agents = map[string]string{}
 	}
 	return cfg, nil
+}
+
+// WriteRuntimeConfig replaces path atomically: it marshals the document to a
+// 0600 temp file in the same directory, fsyncs it, then renames it over the
+// destination. A reader sees either the previous complete file or the new one.
+// Agents are written exactly as supplied; callers must preserve existing
+// tokens when only the listener address or pid changes.
+func WriteRuntimeConfig(path string, cfg RuntimeConfig) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("daemon: runtime config path is empty")
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("daemon: encode runtime config %s: %w", path, err)
+	}
+	data = append(data, '\n')
+
+	dir := filepath.Dir(path)
+	temp, err := os.CreateTemp(dir, ".runtime-*.tmp")
+	if err != nil {
+		return fmt.Errorf("daemon: create runtime config temp: %w", err)
+	}
+	tempPath := temp.Name()
+	fail := func(cause error) error {
+		_ = temp.Close()
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("daemon: write runtime config %s: %w", path, cause)
+	}
+	if err := temp.Chmod(0o600); err != nil {
+		return fail(err)
+	}
+	if _, err := temp.Write(data); err != nil {
+		return fail(err)
+	}
+	if err := temp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("daemon: close runtime config temp: %w", err)
+	}
+	if err := replaceRuntimeFile(tempPath, path); err != nil {
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("daemon: replace runtime config %s: %w", path, err)
+	}
+	_ = os.Chmod(path, 0o600)
+	if dirFile, err := os.Open(dir); err == nil {
+		_ = dirFile.Sync()
+		_ = dirFile.Close()
+	}
+	return nil
+}
+
+// replaceRuntimeFile renames over path. Windows may transiently refuse to
+// replace a destination that another process has open, so on Windows only it
+// removes the destination and retries once; the lock holder recreates it.
+func replaceRuntimeFile(tempPath, path string) error {
+	err := os.Rename(tempPath, path)
+	if err == nil {
+		return nil
+	}
+	if goruntime.GOOS != "windows" {
+		return err
+	}
+	if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		return removeErr
+	}
+	return os.Rename(tempPath, path)
 }
 
 // Config configures a Server. Addr defaults to DefaultAddr, and Tokens are
