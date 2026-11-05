@@ -1,0 +1,199 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"time"
+
+	"memory-core/internal/store"
+)
+
+// Handler returns the complete HTTP handler, including authentication, actor
+// checks, and JSON error handling. It is safe to mount on httptest.Server.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(s.serveHTTP)
+}
+
+// Run binds the configured loopback address and serves until ctx is cancelled
+// or the listener fails. Shutdown is graceful with a five second deadline.
+func (s *Server) Run(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	httpServer := s.httpServer()
+	listener, err := net.Listen("tcp", s.addr)
+	if err != nil {
+		return fmt.Errorf("daemon: listen %s: %w", s.addr, err)
+	}
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- httpServer.Serve(listener) }()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		shutdownErr := httpServer.Shutdown(shutdownCtx)
+		err := <-serveErr
+		if shutdownErr != nil {
+			return shutdownErr
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case err := <-serveErr:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// ListenAndServe binds the configured loopback address and blocks until the
+// server stops. It is the context-free counterpart of Run.
+func (s *Server) ListenAndServe() error {
+	err := s.httpServer().ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Close releases the current store. The server must not be used afterward.
+func (s *Server) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.store == nil {
+		return nil
+	}
+	err := s.store.Close()
+	s.store = nil
+	return err
+}
+
+// httpServer builds the stdlib HTTP server around the daemon handler.
+func (s *Server) httpServer() *http.Server {
+	return &http.Server{
+		Addr:              s.addr,
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+}
+
+// serveHTTP is the single entry point. Health is the only unauthenticated
+// endpoint. Every other request holds the read lock for its whole lifetime so
+// the store pointer cannot be swapped underneath it; import authenticates under
+// the read lock, releases it, then takes the write lock to replace the store.
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/health" {
+		s.handleHealth(w, r)
+		return
+	}
+
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/import" {
+		s.mu.RLock()
+		agent, ok := s.authenticate(w, r)
+		s.mu.RUnlock()
+		if !ok || rejectSpoof(w, r, agent.ID, "") {
+			return
+		}
+		s.handleImport(w, r)
+		return
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	agent, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	identity := authenticatedAgent{ID: agent.ID, NamespaceID: agent.NamespaceID}
+	if rejectSpoof(w, r, identity.ID, "") {
+		return
+	}
+	s.route(w, r, identity)
+}
+
+// route dispatches an authenticated request. Method mismatches and unknown
+// paths still produce the package's structured JSON error shape.
+func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
+	switch {
+	case r.URL.Path == "/health":
+		methodNotAllowed(w, http.MethodGet)
+	case r.URL.Path == "/v1/doctor":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleDoctor(w, r, agent)
+	case r.URL.Path == "/v1/events":
+		switch r.Method {
+		case http.MethodPost:
+			s.handleEventCreate(w, r, agent)
+		case http.MethodGet:
+			s.handleEventList(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, POST")
+		}
+	case r.URL.Path == "/v1/atoms":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleAtomList(w, r, agent)
+	case len(r.URL.Path) > len("/v1/atoms/") && r.URL.Path[:len("/v1/atoms/")] == "/v1/atoms/":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleAtomGet(w, r, agent)
+		case http.MethodPatch:
+			s.handleAtomPatch(w, r, agent)
+		case http.MethodDelete:
+			s.handleAtomDelete(w, r, agent)
+		default:
+			methodNotAllowed(w, "GET, PATCH, DELETE")
+		}
+	case r.URL.Path == "/v1/search":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleSearch(w, r, agent)
+	case r.URL.Path == "/v1/export":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleExport(w, r)
+	case r.URL.Path == "/v1/import":
+		methodNotAllowed(w, http.MethodPost)
+	default:
+		writeError(w, http.StatusNotFound, "not_found", "endpoint not found")
+	}
+}
+
+// reopenStore retries opening path after an import attempt. The retries make a
+// transient Windows handle-release race non-fatal without sleeping; a failed
+// import never leaves the server intentionally nil or closed.
+func reopenStore(path string) (*store.Store, error) {
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		reopened, err := store.Open(path)
+		if err == nil {
+			return reopened, nil
+		}
+		last = err
+	}
+	return nil, fmt.Errorf("daemon: reopen store %s: %w", path, last)
+}
+
+// authenticatedAgent is the token-derived identity passed to handlers. It is
+// deliberately not constructible from any request field.
+type authenticatedAgent struct {
+	ID          string
+	NamespaceID string
+}
