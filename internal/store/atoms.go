@@ -595,23 +595,18 @@ func deriveSingleSlot(ctx context.Context, tx *sql.Tx, atom domain.Atom) (string
 }
 
 // appendMemoryEvent inserts one audit event with the sequence NextSeq predicts
-// inside the caller's write transaction.
+// inside the caller's write transaction. It shares appendEventTx with
+// AppendEvent so every memory_events row has one insert path.
 func appendMemoryEvent(ctx context.Context, tx *sql.Tx, atomID, namespaceID string, eventType domain.MemoryEventType, actor string, data map[string]any, recordedAt time.Time) error {
-	seq, err := NextSeq(ctx, tx)
-	if err != nil {
-		return err
-	}
-	payload, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("store: encode %s event for atom %s: %w", eventType, atomID, err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO memory_events (seq, atom_id, namespace_id, type, actor_agent, data, recorded_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		seq, atomID, namespaceID, string(eventType), nullString(actor), string(payload), recordedAt.UnixMicro()); err != nil {
-		return fmt.Errorf("store: append %s event for atom %s: %w", eventType, atomID, err)
-	}
-	return nil
+	_, err := appendEventTx(ctx, tx, domain.MemoryEvent{
+		AtomID:      atomID,
+		NamespaceID: namespaceID,
+		Type:        eventType,
+		ActorAgent:  actor,
+		Data:        data,
+		RecordedAt:  recordedAt,
+	})
+	return err
 }
 
 // eventTypeForStatus maps a target lifecycle status onto its audit event.
