@@ -1,0 +1,302 @@
+[
+  {
+    "query": "E5021",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-000", "golden-atom-001", "golden-atom-002"]
+  },
+  {
+    "query": "Zephyrine",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-004", "golden-atom-005", "golden-atom-006"]
+  },
+  {
+    "query": "orionflux nebulaquartz",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-008", "golden-atom-009", "golden-atom-010"]
+  },
+  {
+    "query": "g03token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-012", "golden-atom-013", "golden-atom-014"]
+  },
+  {
+    "query": "g04token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-016", "golden-atom-017", "golden-atom-018"]
+  },
+  {
+    "query": "g05token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-020", "golden-atom-021", "golden-atom-022"]
+  },
+  {
+    "query": "g06token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-024", "golden-atom-025", "golden-atom-026"]
+  },
+  {
+    "query": "g07token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-028", "golden-atom-029", "golden-atom-030"]
+  },
+  {
+    "query": "g08token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-032", "golden-atom-033", "golden-atom-034"]
+  },
+  {
+    "query": "g09token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-036", "golden-atom-037", "golden-atom-038"]
+  },
+  {
+    "query": "g10token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-040", "golden-atom-041", "golden-atom-042"]
+  },
+  {
+    "query": "g11token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-044", "golden-atom-045", "golden-atom-046"]
+  },
+  {
+    "query": "g12token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-048", "golden-atom-049", "golden-atom-050"]
+  },
+  {
+    "query": "g13token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-052", "golden-atom-053", "golden-atom-054"]
+  },
+  {
+    "query": "g14token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-056", "golden-atom-057", "golden-atom-058"]
+  },
+  {
+    "query": "g15token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-060", "golden-atom-061", "golden-atom-062"]
+  },
+  {
+    "query": "g16token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-064", "golden-atom-065", "golden-atom-066"]
+  },
+  {
+    "query": "g17token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-068", "golden-atom-069", "golden-atom-070"]
+  },
+  {
+    "query": "g18token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-072", "golden-atom-073", "golden-atom-074"]
+  },
+  {
+    "query": "g19token",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-076", "golden-atom-077", "golden-atom-078"]
+  },
+  {
+    "query": "记忆",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-080", "golden-atom-081", "golden-atom-082"]
+  },
+  {
+    "query": "规划",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-084", "golden-atom-085", "golden-atom-086"]
+  },
+  {
+    "query": "搜索",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-088", "golden-atom-089", "golden-atom-090"]
+  },
+  {
+    "query": "部署",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-092", "golden-atom-093", "golden-atom-094"]
+  },
+  {
+    "query": "回滚",
+    "lane": "fts",
+    "k": 3,
+    "expected_ids": ["golden-atom-096", "golden-atom-097", "golden-atom-098"]
+  },
+  {
+    "query": "AuroraTeam",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-100", "golden-atom-101", "golden-atom-102"]
+  },
+  {
+    "query": "AcmeL",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-104", "golden-atom-105", "golden-atom-106"]
+  },
+  {
+    "query": "BlueHarbor",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-108", "golden-atom-109", "golden-atom-110"]
+  },
+  {
+    "query": "CedarWorks",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-112", "golden-atom-113", "golden-atom-114"]
+  },
+  {
+    "query": "DeltaFoundry",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-116", "golden-atom-117", "golden-atom-118"]
+  },
+  {
+    "query": "EvergreenLab",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-120", "golden-atom-121", "golden-atom-122"]
+  },
+  {
+    "query": "FalconRidge",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-124", "golden-atom-125", "golden-atom-126"]
+  },
+  {
+    "query": "GranitePeak",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-128", "golden-atom-129", "golden-atom-130"]
+  },
+  {
+    "query": "HarborLight",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-132", "golden-atom-133", "golden-atom-134"]
+  },
+  {
+    "query": "IronBridge",
+    "lane": "entity",
+    "k": 3,
+    "expected_ids": ["golden-atom-136", "golden-atom-137", "golden-atom-138"]
+  },
+  {
+    "query": "NovaGrid",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-140", "golden-atom-141", "golden-atom-142"]
+  },
+  {
+    "query": "QuartzLab",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-144", "golden-atom-145", "golden-atom-146"]
+  },
+  {
+    "query": "HelixStore",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-148", "golden-atom-149", "golden-atom-150"]
+  },
+  {
+    "query": "VectorForge",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-152", "golden-atom-153", "golden-atom-154"]
+  },
+  {
+    "query": "AtlasCache",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-156", "golden-atom-157", "golden-atom-158"]
+  },
+  {
+    "query": "EmberFlow",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-160", "golden-atom-161", "golden-atom-162"]
+  },
+  {
+    "query": "CobaltPipe",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-164", "golden-atom-165", "golden-atom-166"]
+  },
+  {
+    "query": "LumenIndex",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-168", "golden-atom-169", "golden-atom-170"]
+  },
+  {
+    "query": "BorealSync",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-172", "golden-atom-173", "golden-atom-174"]
+  },
+  {
+    "query": "TundraQueue",
+    "lane": "hybrid",
+    "k": 3,
+    "expected_ids": ["golden-atom-176", "golden-atom-177", "golden-atom-178"]
+  },
+  {
+    "query": "d00token",
+    "lane": "fts",
+    "k": 2,
+    "expected_ids": ["golden-atom-181", "golden-atom-180"]
+  },
+  {
+    "query": "d01token",
+    "lane": "fts",
+    "k": 2,
+    "expected_ids": ["golden-atom-185", "golden-atom-184"]
+  },
+  {
+    "query": "d02token",
+    "lane": "fts",
+    "k": 2,
+    "expected_ids": ["golden-atom-189", "golden-atom-188"]
+  },
+  {
+    "query": "d03token",
+    "lane": "fts",
+    "k": 2,
+    "expected_ids": ["golden-atom-193", "golden-atom-192"]
+  },
+  {
+    "query": "d04token",
+    "lane": "fts",
+    "k": 2,
+    "expected_ids": ["golden-atom-197", "golden-atom-196"]
+  }
+]
