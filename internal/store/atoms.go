@@ -119,6 +119,11 @@ func (s *Store) InsertAtom(ctx context.Context, atom domain.Atom) (domain.Atom, 
 		if err := insertAtomRow(ctx, tx, atom); err != nil {
 			return classifyAtomWriteError(err)
 		}
+		if atom.Status == domain.StatusActive {
+			if err := indexAtomFTS(ctx, tx, atom.ID, atom.Text); err != nil {
+				return err
+			}
+		}
 		return appendMemoryEvent(ctx, tx, atom.ID, atom.NamespaceID, domain.MemoryEventCreated, atom.OwnerAgent,
 			map[string]any{
 				"version": atom.Version,
@@ -277,6 +282,13 @@ func (s *Store) UpdateAtomStatus(ctx context.Context, id string, status domain.S
 		if affected != 1 {
 			return fmt.Errorf("%w: %s", ErrAtomNotFound, id)
 		}
+		if status == domain.StatusActive {
+			if err := indexAtomFTS(ctx, tx, id, current.Text); err != nil {
+				return err
+			}
+		} else if err := unindexAtomFTS(ctx, tx, id); err != nil {
+			return err
+		}
 		return appendMemoryEvent(ctx, tx, id, current.NamespaceID, eventTypeForStatus(status), actor,
 			map[string]any{
 				"from": string(current.Status),
@@ -368,6 +380,12 @@ func (s *Store) SupersedeAtom(ctx context.Context, oldID string, next domain.Ato
 			`UPDATE memory_atoms SET valid_to = ?, superseded_by = ?, updated_at = ? WHERE id = ?`,
 			validTo, next.ID, next.RecordedAt.UnixMicro(), old.ID); err != nil {
 			return classifyAtomWriteError(err)
+		}
+		if err := unindexAtomFTS(ctx, tx, old.ID); err != nil {
+			return err
+		}
+		if err := indexAtomFTS(ctx, tx, next.ID, next.Text); err != nil {
+			return err
 		}
 		if err := appendMemoryEvent(ctx, tx, old.ID, old.NamespaceID, domain.MemoryEventSuperseded, actor,
 			map[string]any{
