@@ -651,6 +651,31 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
+// decodeOptionalJSON is decodeJSON for endpoints whose body may be omitted. An
+// absent or whitespace-only body leaves dst at its zero value and succeeds.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body is too large")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body is not valid JSON")
+		return false
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body must contain exactly one JSON value")
+		return false
+	}
+	return true
+}
+
 func queryInt(r *http.Request, name string) (int64, error) {
 	raw := strings.TrimSpace(r.URL.Query().Get(name))
 	if raw == "" {

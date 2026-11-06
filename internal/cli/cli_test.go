@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
@@ -422,6 +423,134 @@ func eventSeqs(events []domain.MemoryEvent) []int64 {
 		seqs = append(seqs, event.Seq)
 	}
 	return seqs
+}
+
+// TestPruneFlags exercises the direct-mode --days/--max-atoms/--purge-after
+// flags, their JSON report, and option validation.
+func TestPruneFlags(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if initRun := runCLI("--home", home, "init"); initRun.code != 0 {
+		t.Fatalf("init exit = %d, stderr = %s", initRun.code, initRun.stderr)
+	}
+	dbPath := filepath.Join(home, databaseName)
+	now := time.Now().UTC()
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	aged := []struct {
+		id  string
+		age time.Duration
+	}{
+		{"prune-flag-old-40", 40 * 24 * time.Hour},
+		{"prune-flag-old-35", 35 * 24 * time.Hour},
+		{"prune-flag-mid-20", 20 * 24 * time.Hour},
+		{"prune-flag-new-1", 24 * time.Hour},
+	}
+	for _, atom := range aged {
+		insertPruneFlagAtom(t, st, atom.id, "ordinary "+atom.id, now.Add(-atom.age))
+	}
+	insertPruneFlagAtom(t, st, "prune-flag-deleted", "SENSITIVE-TOKEN deleted content", now.Add(-40*24*time.Hour))
+	if err := st.UpdateAtomStatus(context.Background(), "prune-flag-deleted", domain.StatusDeleted, defaultAgent); err != nil {
+		t.Fatalf("soft delete prune fixture: %v", err)
+	}
+	if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(context.Background(),
+			`UPDATE memory_atoms SET updated_at = ? WHERE id = ?`,
+			now.Add(-10*24*time.Hour).UnixMicro(), "prune-flag-deleted")
+		return err
+	}); err != nil {
+		t.Fatalf("age deleted prune fixture: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close prune fixture store: %v", err)
+	}
+
+	run := runCLI("--home", home, "--json", "prune",
+		"--days", "30", "--max-atoms", "1", "--purge-after", "5")
+	if run.code != 0 {
+		t.Fatalf("prune flags exit = %d, stderr = %s", run.code, run.stderr)
+	}
+	document := decodeAs[pruneResponse](t, run.stdout)
+	if document.Expired != 3 || len(document.Atoms) != 3 {
+		t.Fatalf("expired = %d atoms=%v, want 3", document.Expired, document.Atoms)
+	}
+	if document.Purged != 1 || len(document.PurgedAtoms) != 1 || document.PurgedAtoms[0] != "prune-flag-deleted" {
+		t.Fatalf("purged = %d atoms=%v, want prune-flag-deleted", document.Purged, document.PurgedAtoms)
+	}
+	if !document.Vacuumed || document.VacuumError != "" {
+		t.Fatalf("vacuum = (%t, %q), want (true, \"\")", document.Vacuumed, document.VacuumError)
+	}
+	if document.DBBytesBefore <= 0 || document.DBBytesAfter <= 0 {
+		t.Fatalf("database bytes = %d -> %d, want positive sizes",
+			document.DBBytesBefore, document.DBBytesAfter)
+	}
+
+	after, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store after prune: %v", err)
+	}
+	active, err := after.ListAtoms(context.Background(), store.AtomFilter{NamespaceID: defaultNamespace})
+	if err != nil {
+		t.Fatalf("ListAtoms after prune: %v", err)
+	}
+	purgedAtom, err := after.GetAtom(context.Background(), "prune-flag-deleted")
+	if err != nil {
+		t.Fatalf("GetAtom purged fixture: %v", err)
+	}
+	if err := after.Close(); err != nil {
+		t.Fatalf("close store after prune: %v", err)
+	}
+	if len(active) != 1 || active[0].ID != "prune-flag-new-1" {
+		t.Fatalf("active atoms after prune = %v, want only prune-flag-new-1", atomIDsOf(active))
+	}
+	if purgedAtom.Status != domain.StatusDeleted || strings.Contains(purgedAtom.Text, "SENSITIVE-TOKEN") {
+		t.Fatalf("purged atom status=%s text=%q", purgedAtom.Status, purgedAtom.Text)
+	}
+
+	invalid := runCLI("--home", home, "prune", "--days", "0")
+	if invalid.code != 2 {
+		t.Fatalf("prune --days 0 exit = %d, want 2 (stderr %s)", invalid.code, invalid.stderr)
+	}
+}
+
+func insertPruneFlagAtom(t *testing.T, st *store.Store, id, text string, recordedAt time.Time) {
+	t.Helper()
+	atom := domain.Atom{
+		ID:          id,
+		RootID:      id,
+		Version:     1,
+		NamespaceID: defaultNamespace,
+		OwnerAgent:  defaultAgent,
+		Visibility:  domain.VisibilityNamespace,
+		Kind:        domain.KindNote,
+		Text:        text,
+		Claim: domain.Claim{
+			Subject:    domain.EntityRef{Name: "user"},
+			Predicate:  "note",
+			Object:     domain.ClaimObject{Literal: text, LiteralType: domain.LiteralText},
+			Qualifiers: map[string]string{},
+			Polarity:   domain.PolarityPositive,
+		},
+		Evidence:   domain.Evidence{Span: text},
+		Trust:      domain.TrustUser,
+		Confidence: 0.3,
+		Importance: 0.2,
+		Status:     domain.StatusActive,
+		RecordedAt: recordedAt.UTC(),
+	}
+	if _, err := st.InsertAtom(context.Background(), atom); err != nil {
+		t.Fatalf("InsertAtom(%s): %v", id, err)
+	}
+}
+
+func atomIDsOf(atoms []domain.Atom) []string {
+	ids := make([]string, 0, len(atoms))
+	for _, atom := range atoms {
+		ids = append(ids, atom.ID)
+	}
+	return ids
 }
 
 func insertExpiredTestAtom(t *testing.T, dbPath string) string {

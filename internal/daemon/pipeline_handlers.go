@@ -69,10 +69,27 @@ type reextractResponse struct {
 	Pending       []pendingCandidateView `json:"pending"`
 }
 
-// pruneResponse reports the atoms soft-expired by one prune call.
+// pruneRequest is the optional POST /v1/prune body. Missing or zero values
+// disable that rule; terminal job cleanup still defaults to its documented age.
+type pruneRequest struct {
+	Days       int `json:"days"`
+	MaxAtoms   int `json:"max_atoms"`
+	PurgeAfter int `json:"purge_after"`
+}
+
+// pruneResponse reports one retention pass. DBBytesBefore/After cover the
+// database and WAL files; source_events and memory_events are never pruned.
 type pruneResponse struct {
-	Expired int      `json:"expired"`
-	Atoms   []string `json:"atoms"`
+	Expired           int      `json:"expired"`
+	Atoms             []string `json:"atoms"`
+	Purged            int      `json:"purged"`
+	PurgedAtoms       []string `json:"purged_atoms"`
+	JobsDeleted       int64    `json:"jobs_deleted"`
+	EmbeddingsDeleted int64    `json:"embeddings_deleted"`
+	DBBytesBefore     int64    `json:"db_bytes_before"`
+	DBBytesAfter      int64    `json:"db_bytes_after"`
+	Vacuumed          bool     `json:"vacuumed"`
+	VacuumError       string   `json:"vacuum_error,omitempty"`
 }
 
 // handleAtomCreate runs the full admission, extraction, normalization,
@@ -245,29 +262,32 @@ func (s *Server) handleReextract(w http.ResponseWriter, r *http.Request, agent a
 	writeJSON(w, http.StatusOK, response)
 }
 
-// handlePrune soft-expires active atoms whose ExpiresAt is due. It never deletes
-// atoms, source events, memory events, or evidence rows.
+// handlePrune applies the requested retention pass for the authenticated
+// agent's namespace. An empty body keeps the historical due-TTL behavior. It
+// never deletes atoms, source events, or memory events.
 func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
-	expired := make([]string, 0)
+	var req pruneRequest
+	if !decodeOptionalJSON(w, r, &req) {
+		return
+	}
+	if req.Days < 0 || req.MaxAtoms < 0 || req.PurgeAfter < 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request",
+			"days, max_atoms, and purge_after must not be negative")
+		return
+	}
+
+	var report store.PruneReport
 	err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
-		atoms, listErr := s.store.ListAtoms(ctx, store.AtomFilter{NamespaceID: agent.NamespaceID})
-		if listErr != nil {
-			return listErr
-		}
-		now := s.currentTime()
-		for _, atom := range atoms {
-			if atom.ExpiresAt == nil || atom.ExpiresAt.After(now) {
-				continue
-			}
-			if statusErr := s.store.UpdateAtomStatus(ctx, atom.ID, domain.StatusExpired, agent.ID); statusErr != nil {
-				if errors.Is(statusErr, store.ErrAtomStatusUnchanged) {
-					continue
-				}
-				return statusErr
-			}
-			expired = append(expired, atom.ID)
-		}
-		return nil
+		var pruneErr error
+		report, pruneErr = s.store.Prune(ctx, store.PruneOptions{
+			NamespaceID:    agent.NamespaceID,
+			Days:           req.Days,
+			MaxAtoms:       req.MaxAtoms,
+			PurgeAfterDays: req.PurgeAfter,
+			Actor:          agent.ID,
+			Now:            s.currentTime(),
+		})
+		return pruneErr
 	})
 	if err != nil {
 		if writeWriterError(w, err) {
@@ -276,7 +296,25 @@ func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authe
 		writeAtomMutationError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, pruneResponse{Expired: len(expired), Atoms: expired})
+	response := pruneResponse{
+		Expired:           report.Expired,
+		Atoms:             report.ExpiredAtomIDs,
+		Purged:            report.Purged,
+		PurgedAtoms:       report.PurgedAtomIDs,
+		JobsDeleted:       report.JobsDeleted,
+		EmbeddingsDeleted: report.EmbeddingsDeleted,
+		DBBytesBefore:     report.DBBytesBefore,
+		DBBytesAfter:      report.DBBytesAfter,
+		Vacuumed:          report.Vacuumed,
+		VacuumError:       report.VacuumError,
+	}
+	if response.Atoms == nil {
+		response.Atoms = []string{}
+	}
+	if response.PurgedAtoms == nil {
+		response.PurgedAtoms = []string{}
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // writeReextractSourceError maps a missing source event to 404 and everything

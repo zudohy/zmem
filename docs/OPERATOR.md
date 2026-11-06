@@ -275,23 +275,64 @@ fails. Human and JSON output also carry a plaintext-at-rest warning and
 
 ```powershell
 mem prune
+mem prune --days 90 --max-atoms 5000 --purge-after 30
 mem prune --json
 ```
 
-`prune` soft-expires active atoms whose `expires_at` has passed. It never
-deletes atoms, source events, memory events, or evidence. Default lists and
-searches exclude expired atoms, and `list --include-inactive` shows them.
+`prune` runs one retention pass over the current namespace: the CLI's default
+namespace in direct mode, or the authenticated agent's namespace in daemon
+mode. It always soft-expires active atoms whose `expires_at` has passed. The
+optional flags add rules:
+
+| Flag | Semantics |
+| --- | --- |
+| `--days N` | Soft-expire active atoms whose `recorded_at` is more than N days before now. The age basis is the atom's recorded time, not its event time. |
+| `--max-atoms N` | After the expiry rules run, soft-expire the oldest active atoms until at most N remain. "Oldest" is `recorded_at` ascending, with the atom id as the tie-break. |
+| `--purge-after N` | Scrub the content of atoms with `status = 'deleted'` whose soft-delete transition is more than N days old. |
+
+Flag values must be positive integers. Omit a flag to disable that rule. All
+three rules can be combined in one pass.
+
+`--days` also sets the retention window for terminal jobs. When it is absent,
+`done`, `failed`, and `canceled` jobs older than 30 days are deleted. Pending
+and running jobs are never deleted. Each pass also removes embeddings that no
+longer belong to an atom or model.
+
+Expiry never deletes rows. `--days` and `--max-atoms` only change `status` to
+`expired` and append one audit event per atom, exactly like `mem update
+--status expired`. Default lists and searches exclude expired atoms, and `list
+--include-inactive` shows them.
+
+`--purge-after` is the only flag that destroys content, and it applies only to
+atoms that are already `deleted`:
+
+- It replaces `text` and `evidence_span` with `[purged]`, clears the claim,
+  qualifiers, and object fields, and removes the atom's FTS row, shares, atom
+  links, entity links, and embeddings.
+- It keeps the atom row, its `status`, its `source_event_id`, every
+  `source_events` row, and every `memory_events` row. Re-extraction from the
+  retained source event still works after a purge.
+- It is idempotent: a scrubbed atom is skipped by later passes.
+
+`source_events` and `memory_events` are never pruned in v1.
+
+After the write pass, `prune` checkpoints the WAL and runs `VACUUM`. The
+reported `database <before> -> <after> bytes` values are the `memory.db` file
+plus its `-wal` sidecar, measured before the pass and after the vacuum. Human
+output is `expired N atoms, purged N atoms, deleted N jobs and N embeddings`
+followed by the byte line. `--json` returns the same fields plus the expired and
+purged atom id lists, `vacuumed`, and `vacuum_error`.
 
 v1 has no automatic background expiration loop wired into the daemon. Run
 `mem prune` on a schedule you control, for example Windows Task Scheduler or
-cron. Retention is explicit: source events and audit events are retained until you
-remove the database or import a curated archive.
+cron. Retention is explicit: source events and audit events are retained until
+you remove the database or import a curated archive.
 
-Physical deletion is separate from soft deletion. `delete`, `prune`, and
-`update --status expired` only change status. To remove data physically, stop
-the daemon and remove the home, or import an archive that does not contain the
-rows. Exports of the current database include inactive rows, so treat every
-`.mem` file and backup as a full copy of the store.
+Physical deletion is separate from soft deletion. `delete`, expiry, and
+`--days`/`--max-atoms` only change status. Without `--purge-after`, content is
+removed physically only when you remove the home or import an archive that does
+not contain it. Exports of the current database include inactive and purged
+rows, so treat every `.mem` file and backup as a full copy of the store.
 
 ## 10. End-to-end verified workflow
 

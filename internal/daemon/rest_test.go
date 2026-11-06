@@ -837,3 +837,123 @@ type importEnvelope struct {
 	SchemaVersion int              `json:"schema_version"`
 	Counts        map[string]int64 `json:"counts"`
 }
+
+// TestPruneOptions covers POST /v1/prune in both its historical empty-body form
+// and the optional retention body. It asserts that an empty body still expires
+// due/TTL rows, that --max-atoms and --purge-after are honored, and that a
+// purged deleted atom keeps its row while losing its sensitive content.
+func TestPruneOptions(t *testing.T) {
+	st := openRESTStore(t)
+	seedRESTTenants(t, st)
+	pruneNow := restTestNow.Add(90 * 24 * time.Hour)
+
+	runtimePath := writeRESTRuntime(t)
+	server, err := New(st, Config{
+		RuntimePath: runtimePath,
+		Tokens:      map[string]string{"agent-a": testTokenA},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	server.now = func() time.Time { return pruneNow }
+	t.Cleanup(func() { _ = server.Close() })
+	ts := httptest.NewServer(server.Handler())
+	t.Cleanup(ts.Close)
+	client := &restClient{t: t, base: ts.URL, http: &http.Client{Timeout: 30 * time.Second}}
+
+	for i := 0; i < 3; i++ {
+		insertRESTAtom(t, st, "atom-prune-old-"+string(rune('a'+i)), "ns-a", "agent-a",
+			"old retention atom "+string(rune('a'+i)))
+	}
+	const purgedID = "atom-prune-purged"
+	insertRESTAtom(t, st, purgedID, "ns-a", "agent-a", "SENSITIVE-TOKEN retained in a deleted atom")
+	if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(context.Background(),
+			`UPDATE memory_atoms SET expires_at = ? WHERE id LIKE 'atom-prune-old-%'`,
+			pruneNow.Add(-time.Hour).UnixMicro()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(context.Background(),
+			`UPDATE memory_atoms SET status = 'deleted', updated_at = ? WHERE id = ?`,
+			pruneNow.Add(-40*24*time.Hour).UnixMicro(), purgedID); err != nil {
+			return err
+		}
+		for _, job := range []struct{ id, status string }{
+			{"prune-job-done", "done"},
+			{"prune-job-pending", "pending"},
+		} {
+			if _, err := tx.ExecContext(context.Background(),
+				`INSERT INTO jobs (id, namespace_id, kind, status, payload, attempts, max_attempts,
+				                   last_error, created_at, updated_at)
+				 VALUES (?, 'ns-a', 'expire', ?, '{}', 0, 3, '', ?, ?)`,
+				job.id, job.status,
+				pruneNow.Add(-40*24*time.Hour).UnixMicro(), pruneNow.Add(-40*24*time.Hour).UnixMicro()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed prune rows: %v", err)
+	}
+
+	status, _, body := client.do(http.MethodPost, "/v1/prune", requestOptions{token: testTokenA})
+	if status != http.StatusOK {
+		t.Fatalf("empty-body prune status = %d, want 200 (body %s)", status, body)
+	}
+	empty := decodeBody[pruneResponse](t, body)
+	if empty.Expired != 3 {
+		t.Fatalf("empty-body prune expired = %d, want 3", empty.Expired)
+	}
+	if empty.Atoms == nil || empty.PurgedAtoms == nil {
+		t.Fatal("prune response atom slices must be non-nil")
+	}
+	if empty.Purged != 0 || empty.JobsDeleted != 1 {
+		t.Fatalf("empty-body prune purged=%d jobs=%d, want 0/1", empty.Purged, empty.JobsDeleted)
+	}
+
+	for i := 0; i < 3; i++ {
+		id := "atom-prune-max-" + string(rune('a'+i))
+		insertRESTAtom(t, st, id, "ns-a", "agent-a", "max-atoms retention atom "+string(rune('a'+i)))
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(context.Background(),
+				`UPDATE memory_atoms SET recorded_at = ? WHERE id = ?`,
+				pruneNow.Add(-time.Duration(10-i)*24*time.Hour).UnixMicro(), id)
+			return err
+		}); err != nil {
+			t.Fatalf("age max-atoms atom %s: %v", id, err)
+		}
+	}
+	status, _, body = client.do(http.MethodPost, "/v1/prune", requestOptions{
+		token: testTokenA, jsonBody: map[string]any{"max_atoms": 2},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("max-atoms prune status = %d, want 200 (body %s)", status, body)
+	}
+	capped := decodeBody[pruneResponse](t, body)
+	if capped.Expired != 1 || len(capped.Atoms) != 1 || capped.Atoms[0] != "atom-prune-max-a" {
+		t.Fatalf("max-atoms prune = expired %d atoms %v, want atom-prune-max-a", capped.Expired, capped.Atoms)
+	}
+
+	status, _, body = client.do(http.MethodPost, "/v1/prune", requestOptions{
+		token: testTokenA, jsonBody: map[string]any{"purge_after": 30},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("purge prune status = %d, want 200 (body %s)", status, body)
+	}
+	purged := decodeBody[pruneResponse](t, body)
+	if purged.Purged != 1 || len(purged.PurgedAtoms) != 1 || purged.PurgedAtoms[0] != purgedID {
+		t.Fatalf("purge prune = purged %d atoms %v, want %s", purged.Purged, purged.PurgedAtoms, purgedID)
+	}
+	atom, err := st.GetAtom(context.Background(), purgedID)
+	if err != nil {
+		t.Fatalf("GetAtom after purge: %v", err)
+	}
+	if atom.Status != domain.StatusDeleted || strings.Contains(atom.Text, "SENSITIVE-TOKEN") {
+		t.Fatalf("purged atom status=%s text=%q, want deleted with scrubbed text", atom.Status, atom.Text)
+	}
+
+	status, headers, body := client.do(http.MethodPost, "/v1/prune", requestOptions{
+		token: testTokenA, rawBody: []byte(`{"days":-1}`), contentType: "application/json",
+	})
+	requireAPIError(t, status, headers, body, http.StatusBadRequest, "invalid_request")
+}

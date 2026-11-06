@@ -199,8 +199,16 @@ type doctorResponse struct {
 }
 
 type pruneResponse struct {
-	Expired int      `json:"expired"`
-	Atoms   []string `json:"atoms"`
+	Expired           int      `json:"expired"`
+	Atoms             []string `json:"atoms"`
+	Purged            int      `json:"purged"`
+	PurgedAtoms       []string `json:"purged_atoms"`
+	JobsDeleted       int64    `json:"jobs_deleted"`
+	EmbeddingsDeleted int64    `json:"embeddings_deleted"`
+	DBBytesBefore     int64    `json:"db_bytes_before"`
+	DBBytesAfter      int64    `json:"db_bytes_after"`
+	Vacuumed          bool     `json:"vacuumed"`
+	VacuumError       string   `json:"vacuum_error,omitempty"`
 }
 
 type daemonStatusResponse struct {

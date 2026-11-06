@@ -9,7 +9,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"memory-core/internal/config"
 	"memory-core/internal/domain"
@@ -638,15 +637,29 @@ func cmdDoctor(a *app, args []string) error {
 	return a.respond(response, func(w io.Writer) { printDoctorResult(w, response) })
 }
 
-// cmdPrune soft-expires every active atom whose ExpiresAt has passed. Events and
-// evidence are never deleted.
+// cmdPrune applies retention in direct or daemon mode. Events and source
+// evidence are never deleted; --purge-after only scrubs the content of already
+// soft-deleted atoms while keeping their rows and audit events.
 func cmdPrune(a *app, args []string) error {
-	positionals, _, _, err := parseCommandArgs(args, nil, nil)
+	positionals, values, _, err := parseCommandArgs(args,
+		map[string]bool{"days": true, "max-atoms": true, "purge-after": true}, nil)
 	if err != nil {
 		return err
 	}
 	if len(positionals) != 0 {
 		return usagef("prune takes no positional arguments")
+	}
+	days, err := parsePruneOption("days", values["days"], values["days"] != "")
+	if err != nil {
+		return err
+	}
+	maxAtoms, err := parsePruneOption("max-atoms", values["max-atoms"], values["max-atoms"] != "")
+	if err != nil {
+		return err
+	}
+	purgeAfter, err := parsePruneOption("purge-after", values["purge-after"], values["purge-after"] != "")
+	if err != nil {
+		return err
 	}
 
 	mode, err := a.openData()
@@ -655,42 +668,68 @@ func cmdPrune(a *app, args []string) error {
 	}
 	defer mode.Close()
 
+	request := struct {
+		Days       int `json:"days"`
+		MaxAtoms   int `json:"max_atoms"`
+		PurgeAfter int `json:"purge_after"`
+	}{Days: days, MaxAtoms: maxAtoms, PurgeAfter: purgeAfter}
+
 	if mode.http != nil {
 		var response pruneResponse
-		if err := mode.http.doJSON("POST", "/v1/prune", nil, &response); err != nil {
+		if err := mode.http.doJSON("POST", "/v1/prune", request, &response); err != nil {
 			return err
 		}
-		if response.Atoms == nil {
-			response.Atoms = []string{}
-		}
-		return a.respond(response, func(w io.Writer) {
-			fmt.Fprintf(w, "expired %d atoms\n", response.Expired)
-		})
+		return a.respond(response, func(w io.Writer) { printPruneResult(w, response) })
 	}
 
-	ctx := context.Background()
-	atoms, err := mode.store.ListAtoms(ctx, store.AtomFilter{NamespaceID: defaultNamespace})
+	report, err := mode.store.Prune(context.Background(), store.PruneOptions{
+		NamespaceID:    defaultNamespace,
+		Days:           days,
+		MaxAtoms:       maxAtoms,
+		PurgeAfterDays: purgeAfter,
+		Actor:          defaultAgent,
+	})
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
-	expired := make([]string, 0)
-	for _, atom := range atoms {
-		if atom.ExpiresAt == nil || atom.ExpiresAt.After(now) {
-			continue
-		}
-		if err := mode.store.UpdateAtomStatus(ctx, atom.ID, domain.StatusExpired, defaultAgent); err != nil {
-			if errors.Is(err, store.ErrAtomStatusUnchanged) {
-				continue
-			}
-			return err
-		}
-		expired = append(expired, atom.ID)
+	response := pruneResponse{
+		Expired:           report.Expired,
+		Atoms:             report.ExpiredAtomIDs,
+		Purged:            report.Purged,
+		PurgedAtoms:       report.PurgedAtomIDs,
+		JobsDeleted:       report.JobsDeleted,
+		EmbeddingsDeleted: report.EmbeddingsDeleted,
+		DBBytesBefore:     report.DBBytesBefore,
+		DBBytesAfter:      report.DBBytesAfter,
+		Vacuumed:          report.Vacuumed,
+		VacuumError:       report.VacuumError,
 	}
-	response := pruneResponse{Expired: len(expired), Atoms: expired}
-	return a.respond(response, func(w io.Writer) {
-		fmt.Fprintf(w, "expired %d atoms\n", response.Expired)
-	})
+	return a.respond(response, func(w io.Writer) { printPruneResult(w, response) })
+}
+
+// parsePruneOption parses one positive integer retention flag. An absent flag
+// yields zero, which disables that rule.
+func parsePruneOption(name, value string, present bool) (int, error) {
+	if !present {
+		return 0, nil
+	}
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || parsed <= 0 {
+		return 0, usagef("--%s must be a positive integer", name)
+	}
+	return parsed, nil
+}
+
+// printPruneResult renders the human prune summary shared by direct and daemon
+// mode.
+func printPruneResult(w io.Writer, response pruneResponse) {
+	fmt.Fprintf(w, "expired %d atoms, purged %d atoms, deleted %d jobs and %d embeddings\n",
+		response.Expired, response.Purged, response.JobsDeleted, response.EmbeddingsDeleted)
+	fmt.Fprintf(w, "database %d -> %d bytes (vacuumed: %t)\n",
+		response.DBBytesBefore, response.DBBytesAfter, response.Vacuumed)
+	if response.VacuumError != "" {
+		fmt.Fprintf(w, "vacuum error: %s\n", response.VacuumError)
+	}
 }
 
 // ---------- failure mapping ----------
