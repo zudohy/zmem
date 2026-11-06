@@ -808,6 +808,45 @@ describe("V2 server plugin", () => {
     expect(probe.home).toBe(home);
   });
 
+  test("registers the V2 session and tool hooks on the loaded server entry", async () => {
+    const home = tempHome();
+    process.env.MEMORY_HOME = home;
+    const configPath = join(home, "opencode.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ plugins: ["C:/memory-core/plugin"] }),
+      "utf8",
+    );
+    process.env.OPENCODE_CONFIG = configPath;
+
+    const hooks: string[] = [];
+    await memoryCoreServerPlugin.setup({
+      app: { version: "2.2.1" },
+      tool: {
+        transform(edit) {
+          edit({ add() {} });
+        },
+        async hook(name) {
+          hooks.push(`tool.${name}`);
+          return {};
+        },
+      },
+      session: {
+        async hook(name) {
+          hooks.push(`session.${name}`);
+          return {};
+        },
+      },
+    });
+
+    expect(hooks.sort()).toEqual([
+      "session.compaction",
+      "session.context",
+      "session.prompt",
+      "tool.execute.after",
+    ]);
+  });
+
   test("records the host config key from OPENCODE_CONFIG", () => {
     const home = tempHome();
     const pluginsPath = join(home, "plugins.json");

@@ -1,0 +1,231 @@
+import {
+  MemoryPluginError,
+  createMemoryClient,
+  memoryHome,
+} from "./runtime";
+import {
+  COMPACTING_QUERY,
+  CONTEXT_MARKER,
+  CONTEXT_BUDGET_MS,
+  MAX_TOOL_ERROR_CHARS,
+  captureKey,
+  createTaskTracker,
+  defaultSpawn,
+  errorCode,
+  hookTrace,
+  isRecord,
+  remember,
+  searchQuery,
+  toolErrorKey,
+  type CaptureInput,
+  type HookClient,
+  type HookCore,
+  type HookDeps,
+  type ToolErrorCaptureInput,
+} from "./hook-util";
+import type { ToolErrorInput } from "./runtime";
+
+export function createHookCore(deps: HookDeps = {}): HookCore {
+  const client = deps.client ?? (createMemoryClient() as HookClient);
+  const spawn = deps.spawn ?? defaultSpawn;
+  const tracker = deps.tracker ?? createTaskTracker();
+  const home = deps.home ?? (() => memoryHome());
+
+  let spawnAttempted = false;
+  const captures = new Set<string>();
+  const toolErrors = new Set<string>();
+  const injected = new Set<string>();
+  const compacted = new Set<string>();
+
+  function trySpawnDaemon(): void {
+    if (spawnAttempted) return;
+    spawnAttempted = true;
+    try {
+      const child = spawn(["mem", "daemon", "start", "--home", home()]);
+      const handle = child as { unref?: () => void } | null | undefined;
+      if (handle && typeof handle.unref === "function") handle.unref();
+    } catch {
+      return;
+    }
+  }
+
+  function noteFailure(error: unknown): void {
+    if (
+      error instanceof MemoryPluginError &&
+      (error.code === "http_error" || error.code === "invalid_response")
+    ) {
+      return;
+    }
+    trySpawnDaemon();
+  }
+
+  async function fetchContext(query: string): Promise<string | null> {
+    const shaped = searchQuery(query);
+    if (!shaped) return null;
+
+    const controller = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        resolve(null);
+      }, CONTEXT_BUDGET_MS);
+      const handle = timer as unknown as { unref?: () => void };
+      if (typeof handle.unref === "function") handle.unref();
+    });
+
+    try {
+      const result = await Promise.race([
+        client.context({ query: shaped }, { signal: controller.signal }),
+        timeout,
+      ]);
+      if (timedOut) {
+        trySpawnDaemon();
+        return null;
+      }
+      if (!isRecord(result)) return null;
+      const text = typeof result.text === "string" ? result.text.trim() : "";
+      if (!text || text === CONTEXT_MARKER) return null;
+      return text;
+    } catch (error) {
+      noteFailure(error);
+      return null;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  return {
+    capture(input: CaptureInput): void {
+      try {
+        const text = input.text.trim();
+        if (!text) return;
+
+        const key = captureKey(input.sessionID, input.messageID, text);
+        if (captures.has(key)) return;
+        remember(captures, key);
+
+        const metadata: Record<string, string> = {
+          source: "opencode",
+          session_id: input.sessionID,
+        };
+        if (input.messageID) metadata.message_id = input.messageID;
+        if (input.agent) metadata.agent = input.agent;
+
+        const task = (async () => {
+          try {
+            const result = await client.event({
+              content: text,
+              type: "message",
+              idempotency_key: key,
+              metadata,
+            });
+            const event =
+              isRecord(result) && isRecord(result.event) ? result.event : undefined;
+            if (event) {
+              hookTrace({
+                kind: "capture",
+                key,
+                event_id: typeof event.id === "string" ? event.id : undefined,
+              });
+            }
+          } catch (error) {
+            noteFailure(error);
+            hookTrace({ kind: "capture", key, error: errorCode(error) });
+          }
+        })();
+        tracker.track(task);
+      } catch {
+        return;
+      }
+    },
+
+    async injectContext(key: string, query: string): Promise<string | null> {
+      try {
+        if (!key || injected.has(key)) return null;
+        const started = Date.now();
+        const text = await fetchContext(query);
+        const elapsed = Date.now() - started;
+        if (!text) {
+          hookTrace({ kind: "context", key, injected: false, elapsed_ms: elapsed });
+          return null;
+        }
+        remember(injected, key);
+        hookTrace({
+          kind: "context",
+          key,
+          injected: true,
+          elapsed_ms: elapsed,
+          text_length: text.length,
+        });
+        return text;
+      } catch {
+        return null;
+      }
+    },
+
+    async compactingContext(sessionID: string): Promise<string | null> {
+      try {
+        if (compacted.has(sessionID)) return null;
+        const started = Date.now();
+        const text = await fetchContext(COMPACTING_QUERY);
+        const elapsed = Date.now() - started;
+        if (!text) {
+          hookTrace({
+            kind: "compaction",
+            session_id: sessionID,
+            injected: false,
+            elapsed_ms: elapsed,
+          });
+          return null;
+        }
+        remember(compacted, sessionID);
+        hookTrace({
+          kind: "compaction",
+          session_id: sessionID,
+          injected: true,
+          elapsed_ms: elapsed,
+          text_length: text.length,
+        });
+        return text;
+      } catch {
+        return null;
+      }
+    },
+
+    reportToolError(input: ToolErrorCaptureInput): void {
+      try {
+        const content = input.content.trim().slice(0, MAX_TOOL_ERROR_CHARS);
+        if (!content) return;
+
+        const key = toolErrorKey(
+          { sessionID: input.sessionID, callID: input.callID, tool: input.tool },
+          content,
+        );
+        if (toolErrors.has(key)) return;
+        remember(toolErrors, key);
+
+        const payload: ToolErrorInput = { content, tool: input.tool };
+        const errorText = input.error?.trim();
+        if (errorText) payload.error = errorText.slice(0, 500);
+
+        const task = (async () => {
+          try {
+            await client.toolError(payload);
+            hookTrace({ kind: "tool-error", key, posted: true });
+          } catch (error) {
+            noteFailure(error);
+            hookTrace({ kind: "tool-error", key, posted: false, error: errorCode(error) });
+          }
+        })();
+        tracker.track(task);
+      } catch {
+        return;
+      }
+    },
+
+    flush: () => tracker.flush(),
+  };
+}
