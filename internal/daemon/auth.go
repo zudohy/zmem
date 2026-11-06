@@ -101,6 +101,23 @@ func agentUsable(agent domain.Agent, now time.Time) bool {
 	return true
 }
 
+// isOperator reports whether the authenticated agent is the configured
+// operator identity. The identity comes only from the bearer token; no request
+// field can grant it.
+func (s *Server) isOperator(agent authenticatedAgent) bool {
+	return agent.ID != "" && agent.ID == s.operatorAgent
+}
+
+// requireOperator writes the standard 403 and reports false when the caller is
+// not the configured operator.
+func (s *Server) requireOperator(w http.ResponseWriter, agent authenticatedAgent) bool {
+	if s.isOperator(agent) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "forbidden", "operator identity is required for this operation")
+	return false
+}
+
 // writeUnauthorized writes the single 401 response used by every authentication
 // failure, with the standard bearer challenge.
 func writeUnauthorized(w http.ResponseWriter) {

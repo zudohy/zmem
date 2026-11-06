@@ -18,7 +18,10 @@ stdio bridge, the OpenCode plugin, the cross-platform release matrix, and an
 opt-in TLS transport for remote clients.
 
 v1 is local by default: loopback binds use plain HTTP. It does not encrypt the
-database, does not sync to a cloud, and does not send telemetry. A remote bind
+database, does not sync to a cloud, and does not send telemetry. Whole-store
+export/import and agent or namespace administration are restricted to the
+configured operator identity (default `main`); subagent tokens are
+namespace-scoped and can rotate only their own token. A remote bind
 requires TLS and a per-agent bearer token; see
 [docs/OPERATOR.md](docs/OPERATOR.md#remote-tls-opt-in) and
 [docs/SECURITY.md](docs/SECURITY.md) before exposing the daemon. See

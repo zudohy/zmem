@@ -147,7 +147,11 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok || rejectSpoof(w, r, agent.ID, "") {
 			return
 		}
-		s.handleImport(w, r, authenticatedAgent{ID: agent.ID, NamespaceID: agent.NamespaceID})
+		identity := authenticatedAgent{ID: agent.ID, NamespaceID: agent.NamespaceID}
+		if !s.requireOperator(w, identity) {
+			return
+		}
+		s.handleImport(w, r, identity)
 		return
 	}
 
@@ -301,7 +305,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 			methodNotAllowed(w, http.MethodPost)
 			return
 		}
-		s.handleExport(w, r)
+		s.handleExport(w, r, agent)
 	case r.URL.Path == "/v1/import":
 		methodNotAllowed(w, http.MethodPost)
 	default:

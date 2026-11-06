@@ -513,7 +513,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 	}{Hits: hits})
 }
 
-func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
+	if !s.requireOperator(w, agent) {
+		return
+	}
 	dir, err := os.MkdirTemp("", "memory-core-export-*")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "export_failed", "export could not be completed")

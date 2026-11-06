@@ -30,7 +30,7 @@ func TestSharingAttribution(t *testing.T) {
 	seedSharingTenants(t, st, now)
 	seedSharingAtoms(t, st, now)
 
-	server, err := New(st, Config{Addr: DefaultAddr})
+	server, err := New(st, Config{Addr: DefaultAddr, OperatorAgent: "share-agent-a"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

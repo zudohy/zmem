@@ -189,6 +189,12 @@ type Config struct {
 	TLSKeyFile  string
 	// Tokens maps agent id to bearer token and overrides runtime-file entries.
 	Tokens map[string]string
+	// OperatorAgent names the one agent identity allowed to export/import the
+	// whole store, create or manage other agents, and administer any
+	// namespace. The identity is matched against the token-derived agent id;
+	// it is not an admin role supplied by a client. Values are trimmed and an
+	// empty value uses MainAgentID ("main").
+	OperatorAgent string
 	// ImportMaxBytes caps upload size. Values <= 0 use DefaultImportMaxBytes.
 	ImportMaxBytes int64
 	// WriteQueueSize bounds the single-writer queue. Values <= 0 use
@@ -213,6 +219,7 @@ type Server struct {
 	addr           string
 	tlsConfig      *tls.Config
 	configured     map[string]string // agent id -> explicit/runtime token
+	operatorAgent  string
 	importMaxBytes int64
 	now            func() time.Time
 
@@ -279,6 +286,11 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		maxBytes = DefaultImportMaxBytes
 	}
 
+	operatorAgent := strings.TrimSpace(cfg.OperatorAgent)
+	if operatorAgent == "" {
+		operatorAgent = MainAgentID
+	}
+
 	writer := NewWriterQueue(WriterConfig{
 		QueueSize:  cfg.WriteQueueSize,
 		RateLimit:  cfg.WriteRateLimit,
@@ -292,6 +304,7 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		addr:           addr,
 		tlsConfig:      tlsConfig,
 		configured:     tokens,
+		operatorAgent:  operatorAgent,
 		importMaxBytes: maxBytes,
 		now:            time.Now,
 		writer:         writer,

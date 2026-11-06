@@ -169,7 +169,11 @@ port at the host firewall.
 
 Every request still needs an agent bearer token. The token, not a client-supplied
 actor value, selects the agent and namespace; `agents.token_expires_at` and the
-disabled flag are enforced server-side on every request.
+disabled flag are enforced server-side on every request. Whole-store
+export/import, agent creation and cross-agent management, and namespace
+administration require the configured operator identity, which defaults to the
+`main` agent token. A subagent token is namespace-scoped and can change only
+itself.
 
 Data commands are daemon-aware. If a healthy daemon is present they use HTTP or
 HTTPS; otherwise they open `memory.db` directly. The plugin and the MCP bridge
@@ -237,6 +241,10 @@ its source event, and its audit events remain. Restore with
 `update --status active`.
 
 ## 6. Export, import, backup, and restore
+
+Only the configured operator identity may export or import the whole store; the
+default operator is the `main` agent. A command run with a subagent token
+receives `403 forbidden` and the store is left unchanged.
 
 Export writes a `.mem` archive:
 
@@ -551,7 +559,9 @@ install a newer release. Do not edit `PRAGMA user_version` by hand.
 Token rotation:
 
 Tokens are plaintext in `runtime.json` and SHA-256 hashes in the database.
-Rotate the database token and the configured token together:
+The operator identity (default `main`) may rotate any agent's token; a
+subagent token may rotate only its own. Rotate the database token and the
+configured token together:
 
 1. Generate a new random token.
 2. PATCH `/v1/agents/main` with the old token as the bearer credential and
@@ -592,6 +602,12 @@ account that runs the daemon and the host.
   `runtime.json` for clients. File permissions are the protection. A token
   whose agent is disabled or whose `agents.token_expires_at` has passed is
   rejected with 401 before any handler runs.
+- The configured operator identity (default `main`) is the only token allowed to
+  export or import the whole store, create an agent, manage another agent, or
+  create a namespace. A non-operator may rotate, update, or delete only itself
+  and may get, patch, or delete only its own namespace; another namespace is
+  reported as not found. This boundary is derived from the bearer token, not
+  from a client-supplied role, and there is no OIDC or role table.
 - Visibility is `private` (owner only), `namespace` (agents in the namespace),
   or `global` (every agent). Shares can grant read or write access to one atom
   for one agent and can expire. Writes require ownership or a write share.

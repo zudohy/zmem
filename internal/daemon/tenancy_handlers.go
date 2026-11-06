@@ -86,14 +86,18 @@ type shareCreateRequest struct {
 
 // ---------- namespaces ----------
 
-func (s *Server) handleNamespaceList(w http.ResponseWriter, r *http.Request, _ authenticatedAgent) {
+func (s *Server) handleNamespaceList(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	namespaces, err := s.store.ListNamespaces(r.Context())
 	if err != nil {
 		writeTenancyError(w, err)
 		return
 	}
+	operator := s.isOperator(agent)
 	views := make([]namespaceView, 0, len(namespaces))
 	for _, namespace := range namespaces {
+		if !operator && namespace.ID != agent.NamespaceID {
+			continue
+		}
 		views = append(views, namespaceViewOf(namespace))
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -102,6 +106,9 @@ func (s *Server) handleNamespaceList(w http.ResponseWriter, r *http.Request, _ a
 }
 
 func (s *Server) handleNamespaceCreate(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
+	if !s.requireOperator(w, agent) {
+		return
+	}
 	var req namespaceCreateRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -142,9 +149,13 @@ func (s *Server) handleNamespaceCreate(w http.ResponseWriter, r *http.Request, a
 	}{Namespace: namespaceViewOf(namespace)})
 }
 
-func (s *Server) handleNamespaceGet(w http.ResponseWriter, r *http.Request, _ authenticatedAgent) {
+func (s *Server) handleNamespaceGet(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	id := pathID(r, "/v1/namespaces/")
 	if id == "" {
+		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
+		return
+	}
+	if !s.namespaceAdminAllowed(agent, id) {
 		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
 		return
 	}
@@ -161,6 +172,10 @@ func (s *Server) handleNamespaceGet(w http.ResponseWriter, r *http.Request, _ au
 func (s *Server) handleNamespacePatch(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	id := pathID(r, "/v1/namespaces/")
 	if id == "" {
+		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
+		return
+	}
+	if !s.namespaceAdminAllowed(agent, id) {
 		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
 		return
 	}
@@ -204,6 +219,10 @@ func (s *Server) handleNamespaceDelete(w http.ResponseWriter, r *http.Request, a
 		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
 		return
 	}
+	if !s.namespaceAdminAllowed(agent, id) {
+		writeError(w, http.StatusNotFound, "not_found", "namespace not found")
+		return
+	}
 	if err := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
 		return s.store.DeleteNamespace(ctx, id)
 	}); err != nil {
@@ -234,6 +253,9 @@ func (s *Server) handleAgentList(w http.ResponseWriter, r *http.Request, agent a
 }
 
 func (s *Server) handleAgentCreate(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
+	if !s.requireOperator(w, agent) {
+		return
+	}
 	var req agentCreateRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -317,6 +339,10 @@ func (s *Server) handleAgentPatch(w http.ResponseWriter, r *http.Request, agent 
 		writeError(w, http.StatusNotFound, "not_found", "agent not found")
 		return
 	}
+	if id != agent.ID && !s.isOperator(agent) {
+		writeError(w, http.StatusForbidden, "forbidden", "only the operator may manage another agent")
+		return
+	}
 	var req agentPatchRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -381,6 +407,10 @@ func (s *Server) handleAgentDelete(w http.ResponseWriter, r *http.Request, agent
 	id := pathID(r, "/v1/agents/")
 	if id == "" {
 		writeError(w, http.StatusNotFound, "not_found", "agent not found")
+		return
+	}
+	if id != agent.ID && !s.isOperator(agent) {
+		writeError(w, http.StatusForbidden, "forbidden", "only the operator may delete another agent")
 		return
 	}
 	current, err := s.store.GetAgent(r.Context(), id)
@@ -557,6 +587,13 @@ func (s *Server) handleShareDelete(w http.ResponseWriter, r *http.Request, agent
 }
 
 // ---------- helpers ----------
+
+// namespaceAdminAllowed reports whether the caller may get, patch, or delete
+// namespace id. The operator may administer every namespace; any other agent
+// may act only on its own namespace.
+func (s *Server) namespaceAdminAllowed(agent authenticatedAgent, id string) bool {
+	return s.isOperator(agent) || id == agent.NamespaceID
+}
 
 func namespaceViewOf(namespace domain.Namespace) namespaceView {
 	metadata := namespace.Metadata

@@ -60,8 +60,9 @@ func TestRESTContract(t *testing.T) {
 	// explicit token, so its bearer token must resolve through the database
 	// hash path instead.
 	server, err := New(st, Config{
-		RuntimePath: runtimePath,
-		Tokens:      map[string]string{"agent-a": testTokenA},
+		RuntimePath:   runtimePath,
+		Tokens:        map[string]string{"agent-a": testTokenA},
+		OperatorAgent: "agent-a",
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
