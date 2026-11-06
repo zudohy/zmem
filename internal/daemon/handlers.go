@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"memory-core/internal/config"
 	"memory-core/internal/domain"
 	"memory-core/internal/export"
 	"memory-core/internal/pipeline"
@@ -193,14 +194,18 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request, _ authenti
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Status        string           `json:"status"`
-		Integrity     string           `json:"integrity"`
-		SchemaVersion int              `json:"schema_version"`
-		Counts        map[string]int64 `json:"counts"`
+		Status           string           `json:"status"`
+		Integrity        string           `json:"integrity"`
+		SchemaVersion    int              `json:"schema_version"`
+		Counts           map[string]int64 `json:"counts"`
+		Warning          string           `json:"warning"`
+		EncryptionAtRest bool             `json:"encryption_at_rest"`
 	}{
-		Status:        "ok",
-		Integrity:     "ok",
-		SchemaVersion: version,
+		Status:           "ok",
+		Integrity:        "ok",
+		SchemaVersion:    version,
+		Warning:          config.PlaintextAtRestWarning,
+		EncryptionAtRest: false,
 		Counts: map[string]int64{
 			"atoms":         int64(len(all)),
 			"active_atoms":  int64(len(active)),

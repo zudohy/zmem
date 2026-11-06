@@ -227,6 +227,9 @@ func TestCLI(t *testing.T) {
 	if doctorDoc.Status != "ok" || doctorDoc.Integrity != "ok" || doctorDoc.Counts["atoms"] < 1 {
 		t.Fatalf("doctor document = %#v", doctorDoc)
 	}
+	if !strings.Contains(doctorDoc.Warning, "plaintext") || doctorDoc.EncryptionAtRest {
+		t.Fatalf("doctor warning/encryption = %q/%t, want plaintext warning and false", doctorDoc.Warning, doctorDoc.EncryptionAtRest)
+	}
 
 	// import --force restores the exported snapshot
 	importRun := runCLI("--home", home, "--json", "import", archive, "--force")

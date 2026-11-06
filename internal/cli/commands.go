@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"memory-core/internal/config"
 	"memory-core/internal/domain"
 	"memory-core/internal/export"
 	"memory-core/internal/lifecycle"
@@ -631,6 +632,8 @@ func cmdDoctor(a *app, args []string) error {
 			"active_atoms":  int64(len(active)),
 			"memory_events": int64(len(events)),
 		},
+		Warning:          config.PlaintextAtRestWarning,
+		EncryptionAtRest: false,
 	}
 	return a.respond(response, func(w io.Writer) { printDoctorResult(w, response) })
 }
@@ -801,6 +804,10 @@ func printReextractResult(w io.Writer, response reextractResponse) {
 func printDoctorResult(w io.Writer, response doctorResponse) {
 	fmt.Fprintf(w, "status %s; integrity %s; schema v%d\n", response.Status, response.Integrity, response.SchemaVersion)
 	fmt.Fprintf(w, "%s\n", formatCounts(response.Counts))
+	if response.Warning != "" {
+		fmt.Fprintln(w, response.Warning)
+	}
+	fmt.Fprintf(w, "encryption_at_rest: %t\n", response.EncryptionAtRest)
 }
 
 func formatCounts(counts map[string]int64) string {

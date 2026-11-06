@@ -10,7 +10,7 @@ Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 
 ## Status
 
-Milestones through T33 are implemented: domain invariants, SQLite schema with
+Milestones through T35 are implemented: domain invariants, SQLite schema with
 FTS5, secret redaction and admission, atomization and deduplication, conflict
 and lifecycle handling, hybrid BM25 plus entity retrieval with RRF and decay,
 export and import, an authenticated loopback daemon with tenancy and sharing,
@@ -55,7 +55,9 @@ home default.
 
 For installation, daemon management, export and import, the OpenCode plugin,
 MCP configuration, and troubleshooting, read [docs/OPERATOR.md](docs/OPERATOR.md).
-For the data handling and threat model, read [docs/PRIVACY.md](docs/PRIVACY.md).
+For the data handling, read [docs/PRIVACY.md](docs/PRIVACY.md). For the threat
+model, exact dependency allowlist, and residual risks, read
+[docs/SECURITY.md](docs/SECURITY.md).
 
 ## Layout
 
@@ -73,8 +75,8 @@ internal/pipeline/  admission, redaction, atomization, normalization, commit
 internal/retrieval/ BM25, entity, RRF, decay, context assembly
 internal/store/     SQLite schema, migrations, FTS5, backups
 plugin/             OpenCode TypeScript plugin
-docs/               operator guide and privacy note
-scripts/            bootstrap, release, docs verifier, OpenCode smoke
+docs/               operator guide, privacy note, security audit
+scripts/            bootstrap, release, docs verifier, security verifier, OpenCode smoke
 testdata/           fixtures and test databases
 ```
 
@@ -103,6 +105,7 @@ go test ./... -count=1
 gofmt -l .
 git status --porcelain
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-docs.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-security.ps1
 ```
 
 Run the plugin checks when you change the plugin:

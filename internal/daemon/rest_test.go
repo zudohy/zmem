@@ -440,6 +440,9 @@ func TestRESTContract(t *testing.T) {
 		if doctor.Counts.Atoms < 3 || doctor.Counts.MemoryEvents < 1 {
 			t.Fatalf("doctor counts = %#v, want atoms>=3 and events>=1", doctor.Counts)
 		}
+		if !strings.Contains(doctor.Warning, "plaintext") || doctor.EncryptionAtRest {
+			t.Fatalf("doctor warning/encryption = %q/%t, want plaintext warning and false", doctor.Warning, doctor.EncryptionAtRest)
+		}
 	})
 
 	var archive []byte
@@ -817,10 +820,12 @@ type searchEnvelope struct {
 }
 
 type doctorEnvelope struct {
-	Status        string `json:"status"`
-	Integrity     string `json:"integrity"`
-	SchemaVersion int    `json:"schema_version"`
-	Counts        struct {
+	Status           string `json:"status"`
+	Integrity        string `json:"integrity"`
+	SchemaVersion    int    `json:"schema_version"`
+	Warning          string `json:"warning"`
+	EncryptionAtRest bool   `json:"encryption_at_rest"`
+	Counts           struct {
 		Atoms        int64 `json:"atoms"`
 		ActiveAtoms  int64 `json:"active_atoms"`
 		MemoryEvents int64 `json:"memory_events"`

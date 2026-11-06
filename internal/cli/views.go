@@ -190,10 +190,12 @@ type reextractResponse struct {
 }
 
 type doctorResponse struct {
-	Status        string           `json:"status"`
-	Integrity     string           `json:"integrity"`
-	SchemaVersion int              `json:"schema_version"`
-	Counts        map[string]int64 `json:"counts"`
+	Status           string           `json:"status"`
+	Integrity        string           `json:"integrity"`
+	SchemaVersion    int              `json:"schema_version"`
+	Counts           map[string]int64 `json:"counts"`
+	Warning          string           `json:"warning"`
+	EncryptionAtRest bool             `json:"encryption_at_rest"`
 }
 
 type pruneResponse struct {

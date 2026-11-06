@@ -268,7 +268,8 @@ mem doctor --json
 
 `doctor` runs `PRAGMA integrity_check` and reports schema version plus counts for
 all atoms, active atoms, and memory events. It exits non-zero when integrity
-fails.
+fails. Human and JSON output also carry a plaintext-at-rest warning and
+`encryption_at_rest: false`; v1 does not encrypt the database.
 
 ## 9. Prune and retention
 
