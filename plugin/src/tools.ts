@@ -20,8 +20,8 @@ export const tools = {
         .optional()
         .describe("Optional string metadata attached to the memory"),
     },
-    async execute(args) {
-      return runTool(() => createMemoryClient().add(args));
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).add(args));
     },
   }),
 
@@ -37,8 +37,8 @@ export const tools = {
         .optional()
         .describe("Maximum number of hits to return"),
     },
-    async execute(args) {
-      return runTool(() => createMemoryClient().search(args));
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).search(args));
     },
   }),
 
@@ -47,8 +47,8 @@ export const tools = {
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id"),
     },
-    async execute(args) {
-      return runTool(() => createMemoryClient().get(args.id));
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).get(args.id));
     },
   }),
 
@@ -67,8 +67,8 @@ export const tools = {
         .optional()
         .describe("Include deleted or expired atoms"),
     },
-    async execute(args) {
-      return runTool(() => createMemoryClient().list(args));
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).list(args));
     },
   }),
 
@@ -81,9 +81,9 @@ export const tools = {
         .enum(["deleted", "expired", "active"])
         .describe("New lifecycle status"),
     },
-    async execute(args) {
+    async execute(args, context) {
       return runTool(() =>
-        createMemoryClient().update(args.id, args.status),
+        createMemoryClient(context.agent).update(args.id, args.status),
       );
     },
   }),
@@ -93,8 +93,8 @@ export const tools = {
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id"),
     },
-    async execute(args) {
-      return runTool(() => createMemoryClient().remove(args.id));
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).remove(args.id));
     },
   }),
 };

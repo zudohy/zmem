@@ -7,12 +7,15 @@ import plugin from "./index";
 import {
   DEFAULT_HOST_VERSION,
   PLUGIN_API_VERSION,
+  configKeyFromEnv,
   detectConfigKey,
   pinnedApiCapabilities,
   resolveProbePath,
+  writeHostProbe,
   writeProbe,
   writeStartupProbe,
 } from "./probe";
+import { memoryCoreServerPlugin, type V2ToolRegistration } from "./server";
 import { tools } from "./tools";
 
 type AnyTool = {
@@ -34,6 +37,7 @@ interface RecordedRequest {
 const originalMemoryHome = process.env.MEMORY_HOME;
 const originalProbePath = process.env.MEMORY_PROBE_PATH;
 const originalHostVersion = process.env.OPENCODE_VERSION;
+const originalConfigPath = process.env.OPENCODE_CONFIG;
 
 const homes: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
@@ -52,6 +56,7 @@ afterEach(async () => {
   restoreEnv("MEMORY_HOME", originalMemoryHome);
   restoreEnv("MEMORY_PROBE_PATH", originalProbePath);
   restoreEnv("OPENCODE_VERSION", originalHostVersion);
+  restoreEnv("OPENCODE_CONFIG", originalConfigPath);
 });
 
 function restoreEnv(name: string, value: string | undefined): void {
@@ -392,6 +397,30 @@ describe("tools against a fake daemon", () => {
     expect(daemon.requests[0]!.authorization).toBe("Bearer worker-token");
   });
 
+  test("selects the ToolContext agent token and falls back to main", async () => {
+    const home = tempHome();
+    const daemon = startFakeDaemon();
+    writeRuntime(home, daemon.addr, "", {
+      main: "main-token",
+      build: "build-token",
+      general: "general-token",
+    });
+    process.env.MEMORY_HOME = home;
+
+    await callTool(tools.memory_add, { content: "hello" }, toolContext("general"));
+    expect(daemon.requests.at(-1)!.authorization).toBe("Bearer general-token");
+
+    await callTool(tools.memory_add, { content: "hello" }, toolContext("build"));
+    expect(daemon.requests.at(-1)!.authorization).toBe("Bearer build-token");
+
+    await callTool(
+      tools.memory_add,
+      { content: "hello" },
+      toolContext("unconfigured-agent"),
+    );
+    expect(daemon.requests.at(-1)!.authorization).toBe("Bearer main-token");
+  });
+
   test("maps daemon HTTP errors to http_error with status and daemon code", async () => {
     const home = tempHome();
     const daemon = startFakeDaemon({
@@ -608,5 +637,92 @@ describe("capability probe", () => {
     expect(written.configKey).toBe("plugins");
     expect(written.home).toBe(home);
     expect(typeof written.checkedAt).toBe("string");
+  });
+});
+
+describe("V2 server plugin", () => {
+  test("registers six tools and routes writes by context.agent", async () => {
+    const home = tempHome();
+    const daemon = startFakeDaemon();
+    writeRuntime(home, daemon.addr, "", {
+      main: "main-token",
+      build: "build-token",
+      general: "general-token",
+    });
+    process.env.MEMORY_HOME = home;
+    const configPath = join(home, "opencode.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ plugins: ["C:/memory-core/plugin"] }),
+      "utf8",
+    );
+    process.env.OPENCODE_CONFIG = configPath;
+
+    const registered: V2ToolRegistration[] = [];
+    await memoryCoreServerPlugin.setup({
+      app: { version: "2.2.1" },
+      tool: {
+        transform(edit) {
+          edit({
+            add(registration) {
+              registered.push(registration);
+            },
+          });
+        },
+      },
+    });
+
+    expect(registered.map((entry) => entry.name).sort()).toEqual([
+      "memory_add",
+      "memory_delete",
+      "memory_get",
+      "memory_list",
+      "memory_search",
+      "memory_update",
+    ]);
+
+    const add = registered.find((entry) => entry.name === "memory_add")!;
+    const added = await add.execute({ content: "hello" }, { agent: "general" });
+    expect(JSON.parse(added.content)).toMatchObject({ ok: true });
+    expect(daemon.requests.at(-1)!.authorization).toBe("Bearer general-token");
+
+    const search = registered.find((entry) => entry.name === "memory_search")!;
+    await search.execute({ query: "hello" }, { agent: "build" });
+    expect(daemon.requests.at(-1)!.authorization).toBe("Bearer build-token");
+
+    const probe = JSON.parse(
+      readFileSync(join(home, "plugin-probe.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(probe.hostVersion).toBe("2.2.1");
+    expect(probe.configKey).toBe("plugins");
+    expect(probe.home).toBe(home);
+  });
+
+  test("records the host config key from OPENCODE_CONFIG", () => {
+    const home = tempHome();
+    const pluginsPath = join(home, "plugins.json");
+    const pluginPath = join(home, "plugin.json");
+    writeFileSync(pluginsPath, JSON.stringify({ plugins: [] }), "utf8");
+    writeFileSync(pluginPath, JSON.stringify({ plugin: [] }), "utf8");
+
+    expect(configKeyFromEnv({ OPENCODE_CONFIG: pluginsPath })).toBe("plugins");
+    expect(configKeyFromEnv({ OPENCODE_CONFIG: pluginPath })).toBe("plugin");
+    expect(configKeyFromEnv({ OPENCODE_CONFIG: join(home, "missing.json") }))
+      .toBe("unknown");
+    expect(configKeyFromEnv({})).toBe("unknown");
+    expect(
+      configKeyFromEnv({
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({ plugins: [] }),
+      }),
+    ).toBe("plugins");
+
+    const document = writeHostProbe("2.2.1", {
+      MEMORY_HOME: home,
+      OPENCODE_CONFIG: pluginsPath,
+    });
+    expect(document.hostVersion).toBe("2.2.1");
+    expect(document.configKey).toBe("plugins");
+    expect(document.home).toBe(home);
+    expect(document.pluginApiVersion).toBe(PLUGIN_API_VERSION);
   });
 });

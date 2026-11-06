@@ -121,7 +121,21 @@ export function memoryHome(env: NodeJS.ProcessEnv = process.env): string {
   return configured ? configured : join(homedir(), DEFAULT_MEMORY_HOME);
 }
 
-function pickToken(agents: Record<string, unknown>): string {
+/**
+ * Picks the token for one agent. The requested agent wins when runtime.json
+ * has an entry for it; otherwise the historical main-token fallback applies.
+ * Tokens are compared by agent id (the same id OpenCode supplies in
+ * ToolContext.agent), never by display name.
+ */
+export function pickAgentToken(
+  agents: Record<string, unknown>,
+  agentName?: string,
+): string {
+  const requested = typeof agentName === "string" ? agentName.trim() : "";
+  if (requested) {
+    const selected = agents[requested];
+    if (typeof selected === "string" && selected.trim()) return selected.trim();
+  }
   const main = typeof agents.main === "string" ? agents.main.trim() : "";
   if (main) return main;
   for (const value of Object.values(agents)) {
@@ -132,9 +146,14 @@ function pickToken(agents: Record<string, unknown>): string {
 
 /**
  * Reads runtime.json fresh on every call. A rotated address or token is
- * therefore picked up without reloading the plugin.
+ * therefore picked up without reloading the plugin. When agentName names an
+ * entry in the agents map that token is used, so writes are attributed to the
+ * actual OpenCode agent rather than always to main.
  */
-export async function readRuntime(env: NodeJS.ProcessEnv = process.env): Promise<ResolvedRuntime> {
+export async function readRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  agentName?: string,
+): Promise<ResolvedRuntime> {
   const home = memoryHome(env);
   const path = join(home, RUNTIME_FILE);
 
@@ -173,7 +192,7 @@ export async function readRuntime(env: NodeJS.ProcessEnv = process.env): Promise
   }
 
   const agents = isRecord(decoded.agents) ? decoded.agents : {};
-  const token = pickToken(agents);
+  const token = pickAgentToken(agents, agentName);
   if (!token) {
     throw new MemoryPluginError(
       "runtime_unavailable",
@@ -203,13 +222,16 @@ function safeDaemonMessage(value: unknown): string | undefined {
   return message ? message.slice(0, 200) : undefined;
 }
 
-async function request<T>(options: {
-  method: string;
-  path: string;
-  body?: unknown;
-  signal?: AbortSignal;
-}): Promise<T> {
-  const runtime = await readRuntime();
+async function request<T>(
+  options: {
+    method: string;
+    path: string;
+    body?: unknown;
+    signal?: AbortSignal;
+  },
+  agentName?: string,
+): Promise<T> {
+  const runtime = await readRuntime(process.env, agentName);
   const headers: Record<string, string> = {
     Accept: "application/json",
     Authorization: `Bearer ${runtime.token}`,
@@ -286,27 +308,36 @@ function compact(input: Record<string, unknown>): Record<string, unknown> {
   return output;
 }
 
-export function createMemoryClient(): MemoryClient {
+export function createMemoryClient(agentName?: string): MemoryClient {
   return {
     add(input) {
-      return request({
-        method: "POST",
-        path: "/v1/atoms",
-        body: compact(input as unknown as Record<string, unknown>),
-      });
+      return request(
+        {
+          method: "POST",
+          path: "/v1/atoms",
+          body: compact(input as unknown as Record<string, unknown>),
+        },
+        agentName,
+      );
     },
     search(input) {
-      return request({
-        method: "POST",
-        path: "/v1/search",
-        body: compact(input as unknown as Record<string, unknown>),
-      });
+      return request(
+        {
+          method: "POST",
+          path: "/v1/search",
+          body: compact(input as unknown as Record<string, unknown>),
+        },
+        agentName,
+      );
     },
     get(id) {
-      return request({
-        method: "GET",
-        path: `/v1/atoms/${encodeURIComponent(id)}`,
-      });
+      return request(
+        {
+          method: "GET",
+          path: `/v1/atoms/${encodeURIComponent(id)}`,
+        },
+        agentName,
+      );
     },
     list(input = {}) {
       const params = new URLSearchParams();
@@ -315,45 +346,63 @@ export function createMemoryClient(): MemoryClient {
         params.set("include_inactive", String(input.include_inactive));
       }
       const query = params.toString();
-      return request({
-        method: "GET",
-        path: `/v1/atoms${query ? `?${query}` : ""}`,
-      });
+      return request(
+        {
+          method: "GET",
+          path: `/v1/atoms${query ? `?${query}` : ""}`,
+        },
+        agentName,
+      );
     },
     update(id, status) {
-      return request({
-        method: "PATCH",
-        path: `/v1/atoms/${encodeURIComponent(id)}`,
-        body: { status },
-      });
+      return request(
+        {
+          method: "PATCH",
+          path: `/v1/atoms/${encodeURIComponent(id)}`,
+          body: { status },
+        },
+        agentName,
+      );
     },
     remove(id) {
-      return request({
-        method: "DELETE",
-        path: `/v1/atoms/${encodeURIComponent(id)}`,
-      });
+      return request(
+        {
+          method: "DELETE",
+          path: `/v1/atoms/${encodeURIComponent(id)}`,
+        },
+        agentName,
+      );
     },
     event(input) {
-      return request({
-        method: "POST",
-        path: "/v1/events",
-        body: compact(input as unknown as Record<string, unknown>),
-      });
+      return request(
+        {
+          method: "POST",
+          path: "/v1/events",
+          body: compact(input as unknown as Record<string, unknown>),
+        },
+        agentName,
+      );
     },
     context(input, options = {}) {
-      return request({
-        method: "POST",
-        path: "/v1/context",
-        body: compact(input as unknown as Record<string, unknown>),
-        signal: options.signal,
-      });
+      return request(
+        {
+          method: "POST",
+          path: "/v1/context",
+          body: compact(input as unknown as Record<string, unknown>),
+          signal: options.signal,
+        },
+        agentName,
+      );
     },
     toolError(input) {
-      return request({
-        method: "POST",
-        path: "/v1/tool-errors",
-        body: compact(input as unknown as Record<string, unknown>),
-      });
+      return request(
+        {
+          method: "POST",
+          path: "/v1/tool-errors",
+          body: compact(input as unknown as Record<string, unknown>),
+        },
+        agentName,
+      );
     },
   };
 }

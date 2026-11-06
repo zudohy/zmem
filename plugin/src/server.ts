@@ -1,0 +1,78 @@
+import { tool } from "@opencode-ai/plugin";
+import { writeHostProbe } from "./probe";
+import { tools } from "./tools";
+
+export const SERVER_PLUGIN_ID = "memory-core";
+
+export interface V2ToolContext {
+  readonly agent?: string;
+  readonly [key: string]: unknown;
+}
+
+export interface V2ToolRegistration {
+  name: string;
+  description: string;
+  input: unknown;
+  execute(input: unknown, context: V2ToolContext): Promise<{ content: string }>;
+}
+
+export interface V2ToolEditor {
+  add(registration: V2ToolRegistration): void;
+}
+
+export interface V2PluginContext {
+  readonly app?: { readonly version?: string };
+  readonly tool: {
+    transform(edit: (editor: V2ToolEditor) => void): Promise<unknown> | unknown;
+  };
+}
+
+export interface V2Plugin {
+  readonly id: string;
+  setup(context: V2PluginContext): Promise<void>;
+}
+
+function resultContent(result: unknown): string {
+  if (typeof result === "string") return result;
+  if (typeof result === "object" && result !== null && "output" in result) {
+    const output = (result as { output?: unknown }).output;
+    if (typeof output === "string") return output;
+  }
+  return JSON.stringify(result);
+}
+
+/**
+ * The OpenCode V2 server part. The host exports the V2 module through the
+ * "server" package entry; the legacy default export in index.ts remains for
+ * V1 hosts. Both paths share the same tool definitions and per-agent token
+ * selection.
+ */
+export const memoryCoreServerPlugin: V2Plugin = {
+  id: SERVER_PLUGIN_ID,
+  async setup(context) {
+    try {
+      writeHostProbe(context?.app?.version);
+    } catch {
+      console.error("[memory-core] capability probe could not be written");
+    }
+
+    await context.tool.transform((editor) => {
+      for (const [name, definition] of Object.entries(tools)) {
+        editor.add({
+          name,
+          description: definition.description,
+          input: tool.schema.toJSONSchema(tool.schema.object(definition.args)),
+          async execute(input, toolContext) {
+            const result = await definition.execute(
+              input as never,
+              toolContext as never,
+            );
+            return { content: resultContent(result) };
+          },
+        });
+      }
+    });
+  },
+};
+
+export default memoryCoreServerPlugin;

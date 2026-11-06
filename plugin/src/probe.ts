@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { memoryHome } from "./runtime";
 
@@ -53,6 +53,33 @@ export function detectConfigKey(config: unknown): ConfigKey {
   return "unknown";
 }
 
+/**
+ * Detects the key that configured this plugin from the host's own config
+ * source. The V2 host does not expose the resolved config to a plugin, so the
+ * custom-config file named by OPENCODE_CONFIG (or the inline
+ * OPENCODE_CONFIG_CONTENT) is the closest observable document. An unreadable
+ * or absent source is reported as unknown instead of guessed.
+ */
+export function configKeyFromEnv(env: NodeJS.ProcessEnv = process.env): ConfigKey {
+  const file = env.OPENCODE_CONFIG?.trim();
+  if (file) {
+    try {
+      return detectConfigKey(JSON.parse(readFileSync(file, "utf8")));
+    } catch {
+      return "unknown";
+    }
+  }
+  const inline = env.OPENCODE_CONFIG_CONTENT?.trim();
+  if (inline) {
+    try {
+      return detectConfigKey(JSON.parse(inline));
+    } catch {
+      return "unknown";
+    }
+  }
+  return "unknown";
+}
+
 export function resolveProbePath(
   home: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -99,4 +126,27 @@ export function writeStartupProbe(
 ): ProbeDocument {
   const input = probeInputFromEnv(config, env);
   return writeProbe(resolveProbePath(input.home, env), input);
+}
+
+/**
+ * Writes the probe for a V2 server plugin, where the host supplies its own
+ * version and no resolved config object. The config key comes from the
+ * env-named config source and the home comes from MEMORY_HOME.
+ */
+export function writeHostProbe(
+  hostVersion: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): ProbeDocument {
+  const home = memoryHome(env);
+  const capabilities = pinnedApiCapabilities();
+  return writeProbe(resolveProbePath(home, env), {
+    hostVersion:
+      hostVersion?.trim() ||
+      env.OPENCODE_VERSION?.trim() ||
+      DEFAULT_HOST_VERSION,
+    configKey: configKeyFromEnv(env),
+    contextAgent: capabilities.contextAgent,
+    chatMessageAgent: capabilities.chatMessageAgent,
+    home,
+  });
 }
