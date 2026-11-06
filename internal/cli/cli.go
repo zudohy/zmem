@@ -70,6 +70,7 @@ Commands:
   prune                                  Soft-expire atoms whose TTL has passed
   daemon                                 Run the foreground daemon (exclusive lock)
   daemon start|stop|status               Manage the local daemon
+  mcp --stdio                            Run the MCP JSON-RPC bridge over stdio
 
 Exit codes: 0 success, 1 runtime error, 2 usage error.
 `
@@ -120,6 +121,7 @@ var commands = map[string]commandFunc{
 	"doctor":    cmdDoctor,
 	"prune":     cmdPrune,
 	"daemon":    cmdDaemon,
+	"mcp":       cmdMCP,
 	"__serve":   cmdServe,
 }
 
