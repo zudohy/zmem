@@ -1,67 +1,117 @@
 # memory-core
 
 Local-first memory system for coding agents. One Go binary, `mem`, carries the
-daemon, the MCP server, the REST API, and the CLI; the only companion artifact is
-the OpenCode TypeScript plugin that talks to it. No second service runtime, no
-Postgres/Neo4j/Redis, no `make` or `gcc` build gate.
+CLI, the daemon, the REST API, the MCP stdio bridge, the write pipeline, hybrid
+retrieval, and the SQLite store. The companion OpenCode TypeScript plugin adds
+memory tools and capture hooks. There is no second service runtime and no
+Postgres, Neo4j, or Redis dependency.
 
-Full design: `D:\memory-stack\ARCHITECTURE.md` (also reachable from this repo as
-`../ARCHITECTURE.md`). Section 6 describes the read pipeline the binary will
-serve.
+Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 
 ## Status
 
-Bootstrap only. `mem --version` works and the subcommand dispatch table exists;
-domain, storage, pipeline, retrieval, daemon, and plugin code land in later
-milestones.
+Milestones through T33 are implemented: domain invariants, SQLite schema with
+FTS5, secret redaction and admission, atomization and deduplication, conflict
+and lifecycle handling, hybrid BM25 plus entity retrieval with RRF and decay,
+export and import, an authenticated loopback daemon with tenancy and sharing,
+the MCP stdio bridge, the OpenCode plugin, and the cross-platform release
+matrix.
+
+v1 is local only. It does not encrypt the database, does not sync to a cloud,
+and does not send telemetry. See [docs/PRIVACY.md](docs/PRIVACY.md) before you
+store anything sensitive.
+
+The test suite covers the packages in this repository. That is not a claim of
+exhaustive coverage, and the documented commands are verified separately by
+`scripts/verify-docs.ps1`.
+
+## Quick start
+
+Install a release binary or build from source first, then put `mem` on `PATH`.
+The quick start below assumes a disposable shell and an optional `MEM_HOME`.
+Every command in the tagged block runs verbatim in
+`scripts/verify-docs.ps1` against a temporary memory home.
+
+```powershell verify
+mem init
+mem daemon start
+$status = mem daemon status --json | ConvertFrom-Json
+if (-not $status.running) { throw 'daemon is not running' }
+$add = mem add "Alice prefers dark mode" --json | ConvertFrom-Json
+$atom = $add.atoms[0].id
+mem search "dark mode" --json
+mem get $atom --json
+mem list --json
+mem update $atom --status expired --json
+mem update $atom --status active --json
+mem delete $atom --json
+mem update $atom --status active --json
+mem daemon stop
+```
+
+The default home is `~/.memory-core`. Set `MEM_HOME` or pass `--home <dir>` to
+use another directory. Precedence is `--home`, then `MEM_HOME`, then the user
+home default.
+
+For installation, daemon management, export and import, the OpenCode plugin,
+MCP configuration, and troubleshooting, read [docs/OPERATOR.md](docs/OPERATOR.md).
+For the data handling and threat model, read [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Layout
 
 ```text
-cmd/mem/            single binary entrypoint (--version, subcommand dispatch)
-internal/domain/    atoms, claims, entities, edges, enums, invariants
+cmd/mem/            single binary entrypoint
+internal/cli/       command surface, daemon client, locks, home resolution
+internal/config/    reserved for configuration loading
+internal/daemon/    loopback HTTP API, auth, tenancy, sharing, writer queue
+internal/domain/    atoms, claims, entities, edges, enums, validation
+internal/export/    .mem archive export and import
+internal/jobs/      durable background job worker
+internal/lifecycle/ reextraction and atom lifecycle helpers
+internal/mcp/       newline JSON-RPC stdio bridge
+internal/pipeline/  admission, redaction, atomization, normalization, commit
+internal/retrieval/ BM25, entity, RRF, decay, context assembly
 internal/store/     SQLite schema, migrations, FTS5, backups
-internal/pipeline/  write pipeline (capture, extract, dedup, conflict)
-internal/retrieval/ read pipeline (BM25, graph, vector, RRF, decay)
-internal/daemon/    local HTTP/MCP daemon and auth
-internal/jobs/      background jobs (embedding, decay, consolidation)
-internal/config/    configuration loading
-plugin/             OpenCode TypeScript plugin (separate from the Go binary)
+plugin/             OpenCode TypeScript plugin
+docs/               operator guide and privacy note
+scripts/            bootstrap, release, docs verifier, OpenCode smoke
 testdata/           fixtures and test databases
-scripts/            PowerShell bootstrap and release scripts
 ```
 
-## Prerequisites
+## Build and verify
 
-- Go 1.25 or newer (`go version`)
-- Bun 1.4 or newer (`bun --version`) for the plugin, when it lands
-
-Check both without installing anything:
+Requirements: Go 1.25 or newer (this tree was tested with Go 1.27.3) and Bun 1.4
+or newer for the plugin (tested with Bun 1.4.4). No `make` or `gcc` is needed
+because the binary is pure Go with `CGO_ENABLED=0`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
-```
-
-If a tool is missing the script prints the exact `winget install` command and
-exits 1.
-
-## Build
-
-```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
 .\dist\mem.exe --version
 ```
 
-The release script builds the host target today with `CGO_ENABLED=0` and is
-structured to add the remaining OS/arch pairs.
+The release script cross-compiles six binaries, packs the plugin, and writes
+`dist/checksums.txt`.
 
-## Verify
+Run the Go gates and the documentation verifier from the repository root:
 
 ```powershell
+$env:CGO_ENABLED = '0'
 go build ./...
 go vet ./...
-go mod tidy
+go test ./... -count=1
+gofmt -l .
 git status --porcelain
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-docs.ps1
+```
+
+Run the plugin checks when you change the plugin:
+
+```powershell
+Push-Location plugin
+bun test
+bun run typecheck
+Pop-Location
 ```
 
 ## License

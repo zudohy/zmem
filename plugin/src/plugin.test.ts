@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,13 +34,22 @@ interface RecordedRequest {
   body: string;
 }
 
+const originalMemHome = process.env.MEM_HOME;
 const originalMemoryHome = process.env.MEMORY_HOME;
 const originalProbePath = process.env.MEMORY_PROBE_PATH;
 const originalHostVersion = process.env.OPENCODE_VERSION;
 const originalConfigPath = process.env.OPENCODE_CONFIG;
 
+// MEM_HOME takes precedence in memoryHome, so keep the ambient value out of
+// tests that exercise MEMORY_HOME and restore it after the suite.
+delete process.env.MEM_HOME;
+
 const homes: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
+
+afterAll(() => {
+  restoreEnv("MEM_HOME", originalMemHome);
+});
 
 afterEach(async () => {
   for (const server of servers.splice(0)) {
@@ -607,6 +616,22 @@ describe("capability probe", () => {
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(
       document as unknown as Record<string, unknown>,
     );
+  });
+
+  test("MEM_HOME wins over MEMORY_HOME for the plugin home", () => {
+    const primary = tempHome();
+    const fallback = tempHome();
+
+    const document = writeHostProbe("2.2.1", {
+      MEM_HOME: primary,
+      MEMORY_HOME: fallback,
+    });
+
+    expect(document.home).toBe(primary);
+    const written = JSON.parse(
+      readFileSync(join(primary, "plugin-probe.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(written.home).toBe(primary);
   });
 
   test("the plugin exposes config and tool hooks and does not modify config", async () => {

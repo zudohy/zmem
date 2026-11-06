@@ -53,7 +53,7 @@ Usage:
   mem [--home <dir>] [--json] <command> [flags]
 
 Global flags (accepted before or after the command):
-  --home <dir>  Memory home directory (default: <user home>/.memory-core)
+  --home <dir>  Memory home directory (default: MEM_HOME or <user home>/.memory-core)
   --json        One JSON document on stdout; errors are JSON on stderr
 
 Home layout:
@@ -148,11 +148,15 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return a.report(err)
 	}
 	if a.home == "" {
-		home, homeErr := os.UserHomeDir()
-		if homeErr != nil || strings.TrimSpace(home) == "" {
-			return a.report(failf("home", "could not determine the user home directory; pass --home"))
+		if envHome := strings.TrimSpace(os.Getenv("MEM_HOME")); envHome != "" {
+			a.home = envHome
+		} else {
+			home, homeErr := os.UserHomeDir()
+			if homeErr != nil || strings.TrimSpace(home) == "" {
+				return a.report(failf("home", "could not determine the user home directory; pass --home"))
+			}
+			a.home = filepath.Join(home, ".memory-core")
 		}
-		a.home = filepath.Join(home, ".memory-core")
 	}
 
 	if len(rest) == 0 {

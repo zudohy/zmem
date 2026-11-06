@@ -117,7 +117,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function memoryHome(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.MEMORY_HOME?.trim();
+  const configured = env.MEM_HOME?.trim() || env.MEMORY_HOME?.trim();
   return configured ? configured : join(homedir(), DEFAULT_MEMORY_HOME);
 }
 

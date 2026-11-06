@@ -39,6 +39,33 @@ func decodeAs[T any](t *testing.T, raw string) T {
 	return value
 }
 
+func TestCLIHomePrecedence(t *testing.T) {
+	envHome := filepath.Join(t.TempDir(), "env-home")
+	t.Setenv("MEM_HOME", envHome)
+
+	// MEM_HOME supplies the home when --home is absent.
+	envRun := runCLI("init", "--json")
+	if envRun.code != 0 {
+		t.Fatalf("init with MEM_HOME exit = %d, stderr = %s", envRun.code, envRun.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(envHome, databaseName)); err != nil {
+		t.Fatalf("MEM_HOME database missing: %v", err)
+	}
+
+	// An explicit --home wins over MEM_HOME.
+	explicitHome := filepath.Join(t.TempDir(), "explicit-home")
+	explicitRun := runCLI("--home", explicitHome, "init", "--json")
+	if explicitRun.code != 0 {
+		t.Fatalf("init with --home exit = %d, stderr = %s", explicitRun.code, explicitRun.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(explicitHome, databaseName)); err != nil {
+		t.Fatalf("explicit --home database missing: %v", err)
+	}
+	if got := decodeAs[initResponse](t, explicitRun.stdout); got.Home != explicitHome {
+		t.Fatalf("init home = %q, want %q", got.Home, explicitHome)
+	}
+}
+
 func TestCLI(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
 
