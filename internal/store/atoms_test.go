@@ -364,6 +364,85 @@ func TestSingleSlotPolicy(t *testing.T) {
 	}
 }
 
+func TestSingleSlotNameOnlySubjects(t *testing.T) {
+	ctx := context.Background()
+	s := newAtomTestStore(t)
+	const ns = "ns-slot-name-only"
+	seedNamespace(t, s, ns, "agent-slot-name-only")
+	seedEntity(t, s, ns, "ent-carol", "Carol")
+	seedEntity(t, s, ns, "ent-dave", "Dave")
+
+	livesIn := func(id, subjectID, subjectName, city string) domain.Atom {
+		atom := baseAtom(id, ns)
+		atom.OwnerAgent = "agent-slot-name-only"
+		atom.Claim.Subject = domain.EntityRef{ID: subjectID, Name: subjectName}
+		atom.Claim.Predicate = "lives_in"
+		atom.Claim.Object = domain.ClaimObject{Literal: city, LiteralType: domain.LiteralText}
+		atom.Text = subjectName + " lives in " + city
+		atom.Evidence.Span = atom.Text
+		return atom
+	}
+
+	alice, err := s.InsertAtom(ctx, livesIn("atom-name-only-alice", "", "Alice", "Oslo"))
+	if err != nil {
+		t.Fatalf("insert Alice/Oslo: %v", err)
+	}
+	bob, err := s.InsertAtom(ctx, livesIn("atom-name-only-bob", "", "Bob", "Rome"))
+	if err != nil {
+		t.Fatalf("insert Bob/Rome: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		id   string
+	}{
+		{name: "Alice", id: alice.ID},
+		{name: "Bob", id: bob.ID},
+	} {
+		got, err := s.GetAtom(ctx, tc.id)
+		if err != nil {
+			t.Fatalf("GetAtom %s: %v", tc.name, err)
+		}
+		if got.Status != domain.StatusActive {
+			t.Errorf("%s status = %q, want active", tc.name, got.Status)
+		}
+		if got.SingleSlot != "" {
+			t.Errorf("%s single_slot = %q, want empty for a name-only subject", tc.name, got.SingleSlot)
+		}
+		if got.SupersededBy != "" {
+			t.Errorf("%s superseded_by = %q, want empty", tc.name, got.SupersededBy)
+		}
+		if got.SupersedesID != "" {
+			t.Errorf("%s supersedes_id = %q, want empty", tc.name, got.SupersedesID)
+		}
+	}
+
+	active, err := s.ListAtoms(ctx, AtomFilter{NamespaceID: ns})
+	if err != nil {
+		t.Fatalf("ListAtoms: %v", err)
+	}
+	requireAtomSet(t, "name-only active atoms", active, alice.ID, bob.ID)
+
+	carol, err := s.InsertAtom(ctx, livesIn("atom-name-only-carol", "ent-carol", "Carol", "Paris"))
+	if err != nil {
+		t.Fatalf("insert Carol/Paris: %v", err)
+	}
+	if carol.SingleSlot != "ent-carol|lives_in" {
+		t.Errorf("Carol slot = %q, want ent-carol|lives_in", carol.SingleSlot)
+	}
+	dave, err := s.InsertAtom(ctx, livesIn("atom-name-only-dave", "ent-dave", "Dave", "Rome"))
+	if err != nil {
+		t.Fatalf("insert Dave/Rome: %v", err)
+	}
+	if dave.SingleSlot != "ent-dave|lives_in" {
+		t.Errorf("Dave slot = %q, want ent-dave|lives_in", dave.SingleSlot)
+	}
+	_, err = s.InsertAtom(ctx, livesIn("atom-name-only-carol-again", "ent-carol", "Carol", "Berlin"))
+	if !errors.Is(err, ErrSingleSlotConflict) {
+		t.Fatalf("second active Carol/lives_in error = %v, want ErrSingleSlotConflict", err)
+	}
+}
+
 func TestAtomFilters(t *testing.T) {
 	ctx := context.Background()
 	s := newAtomTestStore(t)

@@ -620,7 +620,16 @@ func getAtomTx(ctx context.Context, tx *sql.Tx, id string) (domain.Atom, error) 
 // deriveSingleSlot returns subject_entity_id || '|' || predicate when the
 // registered predicate cardinality is 'single'. Unknown predicates behave as
 // 'multi', so multi-value relations leave the slot NULL.
+//
+// A name-only subject has no stable identity: two distinct names would both
+// derive "<empty>|predicate" and the second would silently supersede the first.
+// The slot is therefore left NULL whenever Subject.ID is blank, matching the
+// pipeline normalizer's missing_subject_entity policy; the caller then takes the
+// multi-cardinality path and never enforces a cross-subject slot.
 func deriveSingleSlot(ctx context.Context, tx *sql.Tx, atom domain.Atom) (string, error) {
+	if strings.TrimSpace(atom.Claim.Subject.ID) == "" {
+		return "", nil
+	}
 	var cardinality string
 	err := tx.QueryRowContext(ctx, `SELECT cardinality FROM predicates WHERE name = ?`, atom.Claim.Predicate).Scan(&cardinality)
 	if errors.Is(err, sql.ErrNoRows) {

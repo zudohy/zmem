@@ -5,7 +5,6 @@ package retrieval
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -162,8 +161,8 @@ func (l *FTSLane) Search(ctx context.Context, query string, filter Filter) ([]Hi
 	}
 	ranked := make([]scored, 0, limit)
 
-	err := l.Store.WithWriteTx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, statement, args...)
+	err := func() error {
+		rows, err := l.Store.ReadRows(ctx, statement, args...)
 		if err != nil {
 			return err
 		}
@@ -177,7 +176,7 @@ func (l *FTSLane) Search(ctx context.Context, query string, filter Filter) ([]Hi
 			ranked = append(ranked, row)
 		}
 		return rows.Err()
-	})
+	}()
 	if err != nil {
 		if isFTSQueryError(err) {
 			return nil, fmt.Errorf("%w: malformed FTS5 syntax", ErrInvalidQuery)

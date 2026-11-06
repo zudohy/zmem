@@ -147,7 +147,8 @@ func commitAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (AtomCommit
 
 	// The registered cardinality decides the path. deriveSingleSlot returns
 	// the exact subject_entity_id||'|'||predicate slot only for a single
-	// predicate; unknown and multi predicates yield an empty slot.
+	// predicate with a real subject entity; unknown, multi, and name-only
+	// subjects yield an empty slot so distinct names never collapse.
 	slot, err := deriveSingleSlot(ctx, tx, atom)
 	if err != nil {
 		return AtomCommitResult{}, err

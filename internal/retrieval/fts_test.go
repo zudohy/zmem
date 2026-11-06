@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,6 +292,66 @@ func TestFTSLane(t *testing.T) {
 			t.Errorf("tie order = [%s %s], want [tiebreak-a tiebreak-z]", hits[0].Atom.ID, hits[1].Atom.ID)
 		}
 	})
+}
+
+func TestFTSReadDoesNotTakeWriteLock(t *testing.T) {
+	s := newFTSStore(t)
+	const ns = "ns-fts-read-lock"
+	seedFTSScope(t, s, ns, "agent-fts-read-lock")
+	atom := ftsAtom(ns, "atom-fts-read-lock", "concurrent marker stays searchable")
+	atom.OwnerAgent = "agent-fts-read-lock"
+	insertFTSAtom(t, s, atom)
+
+	ctx := context.Background()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+
+	txDone := make(chan error, 1)
+	go func() {
+		txDone <- s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("write transaction did not start")
+	}
+
+	type searchResult struct {
+		hits []Hit
+		err  error
+	}
+	results := make(chan searchResult, 1)
+	go func() {
+		hits, err := NewFTSLane(s).Search(ctx, "concurrent", Filter{NamespaceID: ns})
+		results <- searchResult{hits: hits, err: err}
+	}()
+
+	select {
+	case result := <-results:
+		if result.err != nil {
+			t.Fatalf("Search while a write transaction is held: %v", result.err)
+		}
+		if len(result.hits) != 1 {
+			t.Fatalf("Search while a write transaction is held returned %d hits, want 1", len(result.hits))
+		}
+		if result.hits[0].Atom.ID != atom.ID {
+			t.Errorf("Search hit = %s, want %s", result.hits[0].Atom.ID, atom.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Search blocked on the process-wide write lock while a write transaction was held")
+	}
+
+	unblock()
+	if err := <-txDone; err != nil {
+		t.Fatalf("write transaction: %v", err)
+	}
 }
 
 // newFTSStore opens an isolated database for one subtest.
