@@ -28,6 +28,14 @@ import (
 // its linker-injected value before calling Run.
 var Version = "0.0.0-dev"
 
+// Commit and Date are optional build metadata printed by --version. cmd/mem
+// overrides them with linker-injected values; they stay empty for development
+// builds so the original single-line output is unchanged.
+var (
+	Commit = ""
+	Date   = ""
+)
+
 const (
 	defaultNamespace = "default"
 	defaultAgent     = "main"
@@ -154,7 +162,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	switch rest[0] {
 	case "--version", "-version", "version":
-		fmt.Fprintf(a.stdout, "mem %s (%s/%s)\n", Version, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(a.stdout, "mem %s (%s/%s)", Version, runtime.GOOS, runtime.GOARCH)
+		if Commit != "" {
+			fmt.Fprintf(a.stdout, " commit %s", Commit)
+		}
+		if Date != "" {
+			fmt.Fprintf(a.stdout, " built %s", Date)
+		}
+		fmt.Fprintln(a.stdout)
 		return 0
 	case "help", "--help", "-h":
 		fmt.Fprint(a.stdout, usage)
