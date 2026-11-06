@@ -76,9 +76,14 @@ Commands:
   reextract --source <event-id> [--apply] Diff or apply extraction for one event
   doctor                                 Check integrity and report counts
   prune                                  Soft-expire atoms whose TTL has passed
-  daemon                                 Run the foreground daemon (exclusive lock)
-  daemon start|stop|status               Manage the local daemon
+  daemon [--addr H:P] [--tls-cert F --tls-key F]
+                                         Run the foreground daemon (exclusive lock)
+  daemon start [--addr H:P] [--tls-cert F --tls-key F]
+  daemon stop|status                     Manage the daemon
   mcp --stdio                            Run the MCP JSON-RPC bridge over stdio
+
+Loopback binds use plain HTTP by default. A non-loopback --addr requires
+--tls-cert and --tls-key. runtime.json publishes the resulting client URL.
 
 Exit codes: 0 success, 1 runtime error, 2 usage error.
 `

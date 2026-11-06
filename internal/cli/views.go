@@ -215,6 +215,7 @@ type daemonStatusResponse struct {
 	Running     bool   `json:"running"`
 	Initialized bool   `json:"initialized"`
 	Addr        string `json:"addr"`
+	URL         string `json:"url"`
 	PID         int    `json:"pid"`
 }
 
@@ -222,6 +223,7 @@ type daemonStartResponse struct {
 	Started bool   `json:"started"`
 	Running bool   `json:"running"`
 	Addr    string `json:"addr"`
+	URL     string `json:"url"`
 	PID     int    `json:"pid"`
 }
 

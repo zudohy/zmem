@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -17,20 +18,50 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(s.serveHTTP)
 }
 
-// Run binds the configured loopback address and serves until ctx is cancelled
-// or the listener fails. Shutdown is graceful with a five second deadline.
+// TLSConfig returns a clone of the configured TLS state, or nil when TLS is
+// disabled. The daemon keeps its own copy so callers cannot mutate it.
+func (s *Server) TLSConfig() *tls.Config {
+	if s == nil || s.tlsConfig == nil {
+		return nil
+	}
+	return s.tlsConfig.Clone()
+}
+
+// Serve accepts connections from l and serves the daemon handler, wrapping the
+// listener with the configured TLS state when present. It is transport-neutral
+// for callers that own the listener, such as the CLI's lifecycle loop.
+func (s *Server) Serve(l net.Listener) error {
+	if l == nil {
+		return errors.New("daemon: listener is required")
+	}
+	return s.serve(l, s.httpServer())
+}
+
+// serve attaches httpServer to l with or without TLS. The caller keeps the
+// httpServer reference for graceful shutdown.
+func (s *Server) serve(l net.Listener, httpServer *http.Server) error {
+	if tlsConfig := s.TLSConfig(); tlsConfig != nil {
+		httpServer.TLSConfig = tlsConfig
+		return httpServer.ServeTLS(l, "", "")
+	}
+	return httpServer.Serve(l)
+}
+
+// Run binds the configured address and serves until ctx is cancelled or the
+// listener fails. TLS is used when configured; loopback plain HTTP is
+// unchanged. Shutdown is graceful with a five second deadline.
 func (s *Server) Run(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	httpServer := s.httpServer()
 	listener, err := net.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("daemon: listen %s: %w", s.addr, err)
 	}
 
+	httpServer := s.httpServer()
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- httpServer.Serve(listener) }()
+	go func() { serveErr <- s.serve(listener, httpServer) }()
 
 	select {
 	case <-ctx.Done():
@@ -53,10 +84,18 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 }
 
-// ListenAndServe binds the configured loopback address and blocks until the
-// server stops. It is the context-free counterpart of Run.
+// ListenAndServe binds the configured address and blocks until the server
+// stops. It is the context-free counterpart of Run and also serves TLS when
+// configured.
 func (s *Server) ListenAndServe() error {
-	err := s.httpServer().ListenAndServe()
+	httpServer := s.httpServer()
+	var err error
+	if tlsConfig := s.TLSConfig(); tlsConfig != nil {
+		httpServer.TLSConfig = tlsConfig
+		err = httpServer.ListenAndServeTLS("", "")
+	} else {
+		err = httpServer.ListenAndServe()
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

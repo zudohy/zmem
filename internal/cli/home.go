@@ -172,6 +172,12 @@ func runtimeAddr(cfg daemon.RuntimeConfig) string {
 	return daemon.DefaultAddr
 }
 
+// runtimeBaseURL resolves runtime.json's advertised base URL. An explicit url
+// wins; an addr-only file keeps http://<addr>.
+func runtimeBaseURL(cfg daemon.RuntimeConfig) string {
+	return normalizeBaseURL(cfg.BaseURL())
+}
+
 // dataMode is an open direct store or an HTTP client. Exactly one field is set.
 type dataMode struct {
 	http  *httpBackend
@@ -189,15 +195,15 @@ func (a *app) httpIfHealthy() (*httpBackend, error) {
 	if !hasRuntime {
 		return nil, nil
 	}
-	addr := runtimeAddr(cfg)
-	if !healthy(addr) {
+	baseURL := runtimeBaseURL(cfg)
+	if !healthy(baseURL) {
 		return nil, nil
 	}
 	token := strings.TrimSpace(cfg.Agents[defaultAgent])
 	if token == "" {
 		return nil, failf("runtime_invalid", "runtime.json has no token for agent %s; re-run mem init", defaultAgent)
 	}
-	return newHTTPBackend(addr, token), nil
+	return newHTTPBackend(baseURL, token), nil
 }
 
 // openData selects HTTP when a healthy daemon is listening and direct SQLite
@@ -232,15 +238,21 @@ func (m *dataMode) Close() {
 	}
 }
 
-// healthy probes GET /health with a short timeout. Only the daemon's explicit
-// {"status":"ok"} document counts as healthy.
-func healthy(addr string) bool {
-	addr = strings.TrimSpace(addr)
-	if addr == "" {
+// healthy probes GET /health with a short timeout using the same base URL and
+// scheme a data command would use. Only the daemon's explicit {"status":"ok"}
+// document counts as healthy.
+func healthy(baseURL string) bool {
+	return healthyWithClient(newHTTPClient(500*time.Millisecond), baseURL)
+}
+
+// healthyWithClient is the testable probe body. It accepts an absolute
+// http(s) URL or a historical host:port address.
+func healthyWithClient(client *http.Client, baseURL string) bool {
+	baseURL = normalizeBaseURL(baseURL)
+	if baseURL == "" || client == nil {
 		return false
 	}
-	client := &http.Client{Timeout: 500 * time.Millisecond}
-	resp, err := client.Get("http://" + addr + "/health")
+	resp, err := client.Get(baseURL + "/health")
 	if err != nil {
 		return false
 	}
@@ -257,11 +269,49 @@ func healthy(addr string) bool {
 	return payload.Status == "ok"
 }
 
-// cmdDaemon dispatches the daemon lifecycle. With no subcommand the current
-// process becomes the foreground daemon and owns the exclusive lock.
+// daemonOptions are the optional transport flags accepted by the foreground
+// daemon and by daemon start. Empty values defer to runtime.json.
+type daemonOptions struct {
+	Addr        string
+	TLSCertFile string
+	TLSKeyFile  string
+}
+
+// parseDaemonOptions parses --addr, --tls-cert, and --tls-key. The TLS pair is
+// all-or-nothing so a half-configured remote bind cannot start.
+func parseDaemonOptions(args []string) (daemonOptions, error) {
+	positionals, values, _, err := parseCommandArgs(args, map[string]bool{
+		"addr":     true,
+		"tls-cert": true,
+		"tls-key":  true,
+	}, nil)
+	if err != nil {
+		return daemonOptions{}, err
+	}
+	if len(positionals) != 0 {
+		return daemonOptions{}, usagef("daemon takes no positional arguments")
+	}
+	options := daemonOptions{
+		Addr:        strings.TrimSpace(values["addr"]),
+		TLSCertFile: strings.TrimSpace(values["tls-cert"]),
+		TLSKeyFile:  strings.TrimSpace(values["tls-key"]),
+	}
+	if (options.TLSCertFile == "") != (options.TLSKeyFile == "") {
+		return daemonOptions{}, usagef("--tls-cert and --tls-key must be provided together")
+	}
+	return options, nil
+}
+
+// cmdDaemon dispatches the daemon lifecycle. With no subcommand, or with only
+// transport flags, the current process becomes the foreground daemon and owns
+// the exclusive lock.
 func cmdDaemon(a *app, args []string) error {
-	if len(args) == 0 {
-		return runDaemonForeground(a)
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		options, err := parseDaemonOptions(args)
+		if err != nil {
+			return err
+		}
+		return runDaemonForeground(a, options)
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -290,7 +340,8 @@ func cmdDaemonStatus(a *app, args []string) error {
 	dbExists, _ := pathExists(a.dbPath())
 	initialized := hasRuntime || dbExists
 	addr := runtimeAddr(cfg)
-	running := initialized && hasRuntime && healthy(addr)
+	baseURL := runtimeBaseURL(cfg)
+	running := initialized && hasRuntime && healthy(baseURL)
 	pid := 0
 	if hasRuntime {
 		pid = cfg.PID
@@ -305,15 +356,16 @@ func cmdDaemonStatus(a *app, args []string) error {
 		Running:     running,
 		Initialized: initialized,
 		Addr:        addr,
+		URL:         baseURL,
 		PID:         pid,
 	}
 	return a.respond(document, func(w io.Writer) {
 		if running {
-			fmt.Fprintf(w, "daemon running at %s (pid %d)\n", addr, pid)
+			fmt.Fprintf(w, "daemon running at %s (pid %d)\n", baseURL, pid)
 			return
 		}
 		if initialized {
-			fmt.Fprintf(w, "daemon not running (addr %s)\n", addr)
+			fmt.Fprintf(w, "daemon not running (base URL %s)\n", baseURL)
 			return
 		}
 		fmt.Fprintln(w, "daemon not running (memory home is not initialized)")
@@ -324,8 +376,9 @@ func cmdDaemonStatus(a *app, args []string) error {
 // and waits until a healthy runtime.json is observable. The child owns the
 // lock and publishes the actual listener address, which may be ephemeral.
 func cmdDaemonStart(a *app, args []string) error {
-	if len(args) > 0 {
-		return usagef("daemon start takes no arguments")
+	options, err := parseDaemonOptions(args)
+	if err != nil {
+		return err
 	}
 	cfg, hasRuntime, err := a.loadRuntime()
 	if err != nil {
@@ -334,13 +387,14 @@ func cmdDaemonStart(a *app, args []string) error {
 	if !hasRuntime {
 		return failf("not_initialized", "memory home is not initialized; run mem init")
 	}
-	if healthy(runtimeAddr(cfg)) {
+	baseURL := runtimeBaseURL(cfg)
+	if healthy(baseURL) {
 		pid := cfg.PID
 		if pid <= 0 {
 			pid, _ = readPID(a.pidPath())
 		}
-		return a.respond(daemonStartResponse{Started: false, Running: true, Addr: runtimeAddr(cfg), PID: pid}, func(w io.Writer) {
-			fmt.Fprintf(w, "daemon already running at %s (pid %d)\n", runtimeAddr(cfg), pid)
+		return a.respond(daemonStartResponse{Started: false, Running: true, Addr: runtimeAddr(cfg), URL: baseURL, PID: pid}, func(w io.Writer) {
+			fmt.Fprintf(w, "daemon already running at %s (pid %d)\n", baseURL, pid)
 		})
 	}
 
@@ -354,7 +408,14 @@ func cmdDaemonStart(a *app, args []string) error {
 	}
 	_ = chmodIfExists(a.logPath(), 0o600)
 
-	command := exec.Command(executable, "--home", a.home, "daemon")
+	childArgs := []string{"--home", a.home, "daemon"}
+	if options.Addr != "" {
+		childArgs = append(childArgs, "--addr", options.Addr)
+	}
+	if options.TLSCertFile != "" {
+		childArgs = append(childArgs, "--tls-cert", options.TLSCertFile, "--tls-key", options.TLSKeyFile)
+	}
+	command := exec.Command(executable, childArgs...)
 	detachProcess(command)
 	command.Stdout = logFile
 	command.Stderr = logFile
@@ -370,14 +431,15 @@ func cmdDaemonStart(a *app, args []string) error {
 		current, loaded, loadErr := a.loadRuntime()
 		if loadErr == nil && loaded {
 			addr := runtimeAddr(current)
-			if healthy(addr) {
+			baseURL := runtimeBaseURL(current)
+			if healthy(baseURL) {
 				pid := current.PID
 				if pid <= 0 {
 					pid = command.Process.Pid
 				}
 				_ = command.Process.Release()
-				return a.respond(daemonStartResponse{Started: true, Running: true, Addr: addr, PID: pid}, func(w io.Writer) {
-					fmt.Fprintf(w, "daemon started at %s (pid %d)\n", addr, pid)
+				return a.respond(daemonStartResponse{Started: true, Running: true, Addr: addr, URL: baseURL, PID: pid}, func(w io.Writer) {
+					fmt.Fprintf(w, "daemon started at %s (pid %d)\n", baseURL, pid)
 				})
 			}
 		}
@@ -412,7 +474,7 @@ func cmdDaemonStop(a *app, args []string) error {
 		}
 	}
 	if pid <= 0 {
-		if hasRuntime && healthy(runtimeAddr(cfg)) {
+		if hasRuntime && healthy(runtimeBaseURL(cfg)) {
 			return failf("stop_failed", "daemon is running but its pid is unknown; stop it manually")
 		}
 		return failf("not_running", "daemon is not running; start it with mem daemon start")
@@ -444,13 +506,13 @@ func cmdServe(a *app, args []string) error {
 	if len(positionals) > 0 {
 		return usagef("__serve takes no positional arguments")
 	}
-	return runDaemonForeground(a)
+	return runDaemonForeground(a, daemonOptions{})
 }
 
 // runDaemonForeground is the only code that may create a listener. It takes
 // the exclusive home lock first; a loser waits for the winner's runtime.json to
 // become healthy and exits as an attach, never opening a second listener.
-func runDaemonForeground(a *app) error {
+func runDaemonForeground(a *app, options daemonOptions) error {
 	cfg, hasRuntime, err := a.loadRuntime()
 	if err != nil {
 		return err
@@ -460,6 +522,15 @@ func runDaemonForeground(a *app) error {
 	}
 	if !hasAgentToken(cfg.Agents) {
 		return failf("runtime_invalid", "runtime.json has no agent token; re-run mem init")
+	}
+
+	certFile := options.TLSCertFile
+	if certFile == "" {
+		certFile = strings.TrimSpace(cfg.TLSCertFile)
+	}
+	keyFile := options.TLSKeyFile
+	if keyFile == "" {
+		keyFile = strings.TrimSpace(cfg.TLSKeyFile)
 	}
 
 	lock, err := acquireDaemonLock(a.lockPath())
@@ -475,7 +546,12 @@ func runDaemonForeground(a *app) error {
 	if err != nil {
 		return failf("store_unavailable", "memory store could not be opened")
 	}
-	server, err := daemon.New(st, daemon.Config{RuntimePath: a.runtimePath()})
+	server, err := daemon.New(st, daemon.Config{
+		RuntimePath: a.runtimePath(),
+		Addr:        options.Addr,
+		TLSCertFile: certFile,
+		TLSKeyFile:  keyFile,
+	})
 	if err != nil {
 		_ = st.Close()
 		return failf("daemon_failed", "daemon could not start")
@@ -494,14 +570,26 @@ func runDaemonForeground(a *app) error {
 		Handler:           server.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	tlsConfig := server.TLSConfig()
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- httpServer.Serve(listener) }()
+	if tlsConfig != nil {
+		httpServer.TLSConfig = tlsConfig
+		go func() { serveErr <- httpServer.ServeTLS(listener, "", "") }()
+	} else {
+		go func() { serveErr <- httpServer.Serve(listener) }()
+	}
 
 	next := cfg
 	if next.Version <= 0 {
 		next.Version = 1
 	}
 	next.Addr = listener.Addr().String()
+	next.URL = strings.TrimSpace(cfg.URL)
+	if tlsConfig != nil && next.URL == "" {
+		next.URL = "https://" + listener.Addr().String()
+	}
+	next.TLSCertFile = certFile
+	next.TLSKeyFile = keyFile
 	next.PID = os.Getpid()
 	if next.Agents == nil {
 		next.Agents = map[string]string{}
@@ -566,7 +654,7 @@ func (a *app) waitForExistingDaemon(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
 		cfg, hasRuntime, err := a.loadRuntime()
-		if err == nil && hasRuntime && cfg.PID > 0 && healthy(runtimeAddr(cfg)) {
+		if err == nil && hasRuntime && cfg.PID > 0 && healthy(runtimeBaseURL(cfg)) {
 			return nil
 		}
 		if time.Now().After(deadline) {

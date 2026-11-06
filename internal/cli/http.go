@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,12 +18,41 @@ type httpBackend struct {
 	client  *http.Client
 }
 
-func newHTTPBackend(addr, token string) *httpBackend {
+// newHTTPBackend builds a client for a full base URL or a historical
+// host:port address. TLS verification remains enabled; a private CA must be
+// installed in the operating-system trust store.
+func newHTTPBackend(baseURL, token string) *httpBackend {
 	return &httpBackend{
-		baseURL: "http://" + strings.TrimSpace(addr),
+		baseURL: normalizeBaseURL(baseURL),
 		token:   token,
-		client:  &http.Client{Timeout: 15 * time.Second},
+		client:  newHTTPClient(15 * time.Second),
 	}
+}
+
+// normalizeBaseURL accepts an absolute http(s) URL or a host:port address and
+// returns an absolute URL without a trailing slash.
+func normalizeBaseURL(value string) string {
+	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	if value == "" {
+		return ""
+	}
+	lowered := strings.ToLower(value)
+	if strings.HasPrefix(lowered, "http://") || strings.HasPrefix(lowered, "https://") {
+		return value
+	}
+	return "http://" + value
+}
+
+// newHTTPClient returns a client with the standard root pool and TLS 1.2 as
+// the floor. Verification is never disabled.
+func newHTTPClient(timeout time.Duration) *http.Client {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return &http.Client{Timeout: timeout}
+	}
+	cloned := transport.Clone()
+	cloned.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	return &http.Client{Timeout: timeout, Transport: cloned}
 }
 
 // doJSON sends an optional JSON body and decodes an optional JSON response.

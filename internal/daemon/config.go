@@ -9,10 +9,12 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -31,14 +33,56 @@ const (
 )
 
 // RuntimeConfig is the on-disk runtime.json contract. Agents maps an agent id
-// to the local bearer token that agent presents over HTTP. PID names the
-// process that currently owns the daemon listener; it is informational and
-// omitted while the daemon is down.
+// to the bearer token that agent presents. Addr is the host:port listeners
+// bind and clients historically used with http; URL, when present, is the
+// complete public base URL (for example https://host:port) and wins over Addr.
+// TLSCertFile and TLSKeyFile persist an opt-in remote TLS listener so later
+// daemon starts (including plugin auto-start) keep the same transport. PID
+// names the process that currently owns the daemon listener; it is
+// informational and omitted while the daemon is down.
 type RuntimeConfig struct {
-	Version int               `json:"version"`
-	Addr    string            `json:"addr"`
-	PID     int               `json:"pid,omitempty"`
-	Agents  map[string]string `json:"agents"`
+	Version     int               `json:"version"`
+	Addr        string            `json:"addr"`
+	URL         string            `json:"url,omitempty"`
+	TLSCertFile string            `json:"tls_cert,omitempty"`
+	TLSKeyFile  string            `json:"tls_key,omitempty"`
+	PID         int               `json:"pid,omitempty"`
+	Agents      map[string]string `json:"agents"`
+}
+
+// BaseURL returns the client base URL advertised by runtime.json. An absolute
+// http(s) url wins; an addr-only file keeps the historical http://<addr>
+// behavior, and a file with TLS files but no usable url infers https.
+func (c RuntimeConfig) BaseURL() string {
+	if value := absoluteHTTPURL(c.URL); value != "" {
+		return value
+	}
+	value := strings.TrimRight(strings.TrimSpace(c.Addr), "/")
+	if value == "" {
+		value = DefaultAddr
+	}
+	if explicit := absoluteHTTPURL(value); explicit != "" {
+		return explicit
+	}
+	scheme := "http"
+	if strings.TrimSpace(c.TLSCertFile) != "" && strings.TrimSpace(c.TLSKeyFile) != "" {
+		scheme = "https"
+	}
+	return scheme + "://" + value
+}
+
+// absoluteHTTPURL returns value without a trailing slash when it is an
+// absolute http or https URL with a host, and otherwise returns empty.
+func absoluteHTTPURL(value string) string {
+	value = strings.TrimRight(strings.TrimSpace(value), "/")
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return ""
+	}
+	return value
 }
 
 // LoadRuntimeConfig reads and decodes runtime.json. A nil agents object is
@@ -132,12 +176,17 @@ func replaceRuntimeFile(tempPath, path string) error {
 // Config configures a Server. Addr defaults to DefaultAddr, and Tokens are
 // explicit agent id -> token entries that override runtime-file entries.
 type Config struct {
-	// Addr is the loopback bind address. An empty value uses the runtime file
-	// address when present, otherwise DefaultAddr.
+	// Addr is the listener address. Loopback hosts are valid without TLS;
+	// any other host requires TLSCertFile and TLSKeyFile. An empty value uses
+	// the runtime file address when present, otherwise DefaultAddr.
 	Addr string
-	// RuntimePath optionally names a runtime.json file whose address and
-	// per-agent tokens are loaded by New.
+	// RuntimePath optionally names a runtime.json file whose address, URL,
+	// TLS settings, and per-agent tokens are loaded by New.
 	RuntimePath string
+	// TLSCertFile and TLSKeyFile enable TLS when both are set. They override
+	// the runtime-file values.
+	TLSCertFile string
+	TLSKeyFile  string
 	// Tokens maps agent id to bearer token and overrides runtime-file entries.
 	Tokens map[string]string
 	// ImportMaxBytes caps upload size. Values <= 0 use DefaultImportMaxBytes.
@@ -162,6 +211,7 @@ type Server struct {
 	store *store.Store
 
 	addr           string
+	tlsConfig      *tls.Config
 	configured     map[string]string // agent id -> explicit/runtime token
 	importMaxBytes int64
 	now            func() time.Time
@@ -193,7 +243,20 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 	if addr == "" {
 		addr = DefaultAddr
 	}
-	if err := validateLoopbackAddr(addr); err != nil {
+
+	certFile := strings.TrimSpace(cfg.TLSCertFile)
+	if certFile == "" {
+		certFile = strings.TrimSpace(runtime.TLSCertFile)
+	}
+	keyFile := strings.TrimSpace(cfg.TLSKeyFile)
+	if keyFile == "" {
+		keyFile = strings.TrimSpace(runtime.TLSKeyFile)
+	}
+	tlsConfig, err := loadTLSConfig(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateListenAddr(addr, tlsConfig != nil); err != nil {
 		return nil, err
 	}
 
@@ -227,6 +290,7 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 	return &Server{
 		store:          st,
 		addr:           addr,
+		tlsConfig:      tlsConfig,
 		configured:     tokens,
 		importMaxBytes: maxBytes,
 		now:            time.Now,
@@ -243,10 +307,29 @@ func (s *Server) Addr() string {
 	return s.addr
 }
 
-// validateLoopbackAddr accepts only IPv4 127.0.0.0/8, IPv6 ::1, or the
-// hostname localhost, with an explicit port. Empty hosts such as ":7717" bind
-// every interface and are rejected.
-func validateLoopbackAddr(addr string) error {
+// loadTLSConfig loads an opt-in server certificate. Both files must be
+// supplied together; the minimum accepted protocol is TLS 1.2.
+func loadTLSConfig(certFile, keyFile string) (*tls.Config, error) {
+	if certFile == "" && keyFile == "" {
+		return nil, nil
+	}
+	if certFile == "" || keyFile == "" {
+		return nil, errors.New("daemon: TLS requires both a certificate and a key file")
+	}
+	certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: load TLS certificate: %w", err)
+	}
+	return &tls.Config{
+		Certificates: []tls.Certificate{certificate},
+		MinVersion:   tls.VersionTLS12,
+	}, nil
+}
+
+// validateListenAddr requires an explicit port and host. Loopback hosts are
+// valid over plain HTTP; every non-loopback host requires TLS. Empty hosts
+// such as ":7717" bind every interface and remain rejected.
+func validateListenAddr(addr string, tlsEnabled bool) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("daemon: invalid listen address %q: %w", addr, err)
@@ -255,14 +338,23 @@ func validateLoopbackAddr(addr string) error {
 		return fmt.Errorf("daemon: listen address %q has no port", addr)
 	}
 	if host == "" {
-		return fmt.Errorf("daemon: listen address %q binds every interface; use a loopback host", addr)
+		return fmt.Errorf("daemon: listen address %q binds every interface; use a loopback host or enable TLS with an explicit host", addr)
 	}
-	if strings.EqualFold(host, "localhost") {
+	if isLoopbackHost(host) {
 		return nil
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() {
-		return fmt.Errorf("daemon: listen host %q is not loopback", host)
+	if !tlsEnabled {
+		return fmt.Errorf("daemon: listen host %q is not loopback; configure TLS for a remote bind", host)
 	}
 	return nil
+}
+
+// isLoopbackHost accepts IPv4 127.0.0.0/8, IPv6 ::1, and the hostname
+// localhost.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,6 +30,7 @@ var httpClient = &http.Client{Timeout: requestTimeout}
 // runtimeConfig is the subset of runtime.json the bridge needs.
 type runtimeConfig struct {
 	Addr   string            `json:"addr"`
+	URL    string            `json:"url"`
 	Agents map[string]string `json:"agents"`
 }
 
@@ -118,7 +120,10 @@ func readRuntime(home string) (runtimeResolution, *toolFailure) {
 			message: "memory runtime.json is invalid",
 		}
 	}
-	addr := strings.TrimSpace(cfg.Addr)
+	addr := strings.TrimSpace(cfg.URL)
+	if !isAbsoluteHTTPURL(addr) {
+		addr = strings.TrimSpace(cfg.Addr)
+	}
 	if addr == "" {
 		return runtimeResolution{}, &toolFailure{
 			code:    "runtime_unavailable",
@@ -156,11 +161,18 @@ func pickToken(agents map[string]string) string {
 
 func daemonURL(addr string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(addr), "/")
-	lower := strings.ToLower(trimmed)
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+	if isAbsoluteHTTPURL(trimmed) {
 		return trimmed
 	}
 	return "http://" + trimmed
+}
+
+func isAbsoluteHTTPURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	return parsed.Scheme == "http" || parsed.Scheme == "https"
 }
 
 // daemonErrorCode extracts only the daemon's stable error code. The daemon

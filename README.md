@@ -13,13 +13,16 @@ Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 Milestones through T35 are implemented: domain invariants, SQLite schema with
 FTS5, secret redaction and admission, atomization and deduplication, conflict
 and lifecycle handling, hybrid BM25 plus entity retrieval with RRF and decay,
-export and import, an authenticated loopback daemon with tenancy and sharing,
-the MCP stdio bridge, the OpenCode plugin, and the cross-platform release
-matrix.
+export and import, an authenticated daemon with tenancy and sharing, the MCP
+stdio bridge, the OpenCode plugin, the cross-platform release matrix, and an
+opt-in TLS transport for remote clients.
 
-v1 is local only. It does not encrypt the database, does not sync to a cloud,
-and does not send telemetry. See [docs/PRIVACY.md](docs/PRIVACY.md) before you
-store anything sensitive.
+v1 is local by default: loopback binds use plain HTTP. It does not encrypt the
+database, does not sync to a cloud, and does not send telemetry. A remote bind
+requires TLS and a per-agent bearer token; see
+[docs/OPERATOR.md](docs/OPERATOR.md#remote-tls-opt-in) and
+[docs/SECURITY.md](docs/SECURITY.md) before exposing the daemon. See
+[docs/PRIVACY.md](docs/PRIVACY.md) before you store anything sensitive.
 
 The test suite covers the packages in this repository. That is not a claim of
 exhaustive coverage, and the documented commands are verified separately by
@@ -65,7 +68,7 @@ model, exact dependency allowlist, and residual risks, read
 cmd/mem/            single binary entrypoint
 internal/cli/       command surface, daemon client, locks, home resolution
 internal/config/    reserved for configuration loading
-internal/daemon/    loopback HTTP API, auth, tenancy, sharing, writer queue
+internal/daemon/    HTTP/TLS API (loopback by default), auth, tenancy, writer queue
 internal/domain/    atoms, claims, entities, edges, enums, validation
 internal/export/    .mem archive export and import
 internal/jobs/      durable background job worker

@@ -2,8 +2,9 @@
 
 This guide covers the `mem` binary, the local daemon, backups, the OpenCode
 plugin, MCP, and routine troubleshooting. It describes the current v1 behavior.
-The binary is local only: no cloud service, no telemetry, and no encryption at
-rest. Read [PRIVACY.md](PRIVACY.md) for the data handling consequences.
+The binary is local by default: no cloud service, no telemetry, and no
+encryption at rest. Loopback binds use plain HTTP; TLS for a non-loopback bind
+is opt-in. Read [PRIVACY.md](PRIVACY.md) for the data handling consequences.
 
 ## 1. Install
 
@@ -69,7 +70,7 @@ Home layout:
 | Path | Purpose |
 | --- | --- |
 | `memory.db` | SQLite store in WAL mode |
-| `runtime.json` | daemon address, pid, and per-agent plaintext tokens |
+| `runtime.json` | daemon address, published client `url`, opt-in TLS file paths, pid, and per-agent plaintext tokens |
 | `mem.lock` | exclusive daemon lock |
 | `daemon.pid` | running daemon pid |
 | `daemon.log` | daemon stdout and stderr |
@@ -122,9 +123,57 @@ The foreground path takes the exclusive `mem.lock` before opening a listener.
 A second process that loses the race waits for the winner's `runtime.json` and
 exits as an attach instead of opening a second listener.
 
-Data commands are daemon-aware. If a healthy daemon is present they use HTTP;
-otherwise they open `memory.db` directly. The plugin and the MCP bridge require
-a running daemon for tool calls.
+### Remote TLS (opt-in)
+
+Loopback binds stay on plain HTTP and need no extra flags. A non-loopback
+`--addr` is rejected unless you supply both a PEM certificate and its private
+key:
+
+```powershell
+mem daemon start --addr 192.168.1.10:7717 `
+  --tls-cert C:\memory\certs\server.crt `
+  --tls-key C:\memory\certs\server.key
+```
+
+`--tls-cert` and `--tls-key` must be supplied together; the server uses TLS 1.2
+or newer. The paths and the published `https://` `url` are persisted in
+`runtime.json`, so a later `mem daemon start` (including the plugin's
+auto-start) uses the same transport. To return to loopback HTTP, stop the
+daemon, remove the `tls_cert`, `tls_key`, and `url` fields from `runtime.json`,
+and start with `--addr 127.0.0.1:7717`.
+
+A wildcard or unspecified bind (`0.0.0.0` or `::`) should publish a routable
+name. Set `url` in `runtime.json` before the first TLS start when the listener
+address is not a client-reachable host:
+
+```json
+{
+  "version": 1,
+  "addr": "0.0.0.0:7717",
+  "url": "https://memory.example:7717",
+  "tls_cert": "C:/memory/certs/server.crt",
+  "tls_key": "C:/memory/certs/server.key",
+  "agents": { "main": "<token>" }
+}
+```
+
+The CLI reads `url` when present and otherwise uses `http://<addr>`; an
+`addr`-only file keeps working. The plugin and the MCP bridge accept the same
+absolute `url` (http or https) and fall back to `addr`. `mem daemon status`
+probes `/health` with the same scheme. TLS verification is never disabled:
+install the issuing CA (or the self-signed certificate itself) in the
+operating-system trust store, or use a CA-issued certificate. Install that
+trust before `mem daemon start`; the command itself waits for a verified health
+response. Do not expose a plaintext listener to another host, and restrict the
+port at the host firewall.
+
+Every request still needs an agent bearer token. The token, not a client-supplied
+actor value, selects the agent and namespace; `agents.token_expires_at` and the
+disabled flag are enforced server-side on every request.
+
+Data commands are daemon-aware. If a healthy daemon is present they use HTTP or
+HTTPS; otherwise they open `memory.db` directly. The plugin and the MCP bridge
+require a running daemon for tool calls.
 
 ## 5. Everyday commands
 
@@ -478,6 +527,7 @@ for the real address. If another memory daemon owns `7717` and answers
 $path = Join-Path $env:MEM_HOME 'runtime.json'
 $runtime = Get-Content $path -Raw | ConvertFrom-Json
 $runtime.addr = '127.0.0.1:7799'
+$runtime.PSObject.Properties.Remove('url')
 $runtime | ConvertTo-Json -Depth 5 | Set-Content $path
 mem daemon start
 ```
@@ -529,14 +579,19 @@ account that runs the daemon and the host.
 
 ## 14. Security and visibility model
 
-- The HTTP listener accepts only loopback hosts. There is no TLS because the
-  traffic does not leave the machine. Any local process that can read
-  `runtime.json` can present a token.
+- Loopback listeners may use plain HTTP. A non-loopback listener requires TLS
+  (`--tls-cert` and `--tls-key` or the persisted `tls_cert`/`tls_key`), uses
+  TLS 1.2 or newer, and is advertised to clients through `runtime.json`'s
+  `url`. Verification uses the operating-system trust store and is never
+  globally disabled. Any process that can read `runtime.json` can present a
+  token; TLS protects the transport, not a stolen token.
 - Every endpoint except `GET /health` requires a bearer token. The actor and
   namespace always come from the token. A body or header that names another
   actor is rejected, and atom-scoped spoof attempts are audited.
 - Agent tokens are stored as SHA-256 hashes in the database and as plaintext in
-  `runtime.json` for local clients. File permissions are the protection.
+  `runtime.json` for clients. File permissions are the protection. A token
+  whose agent is disabled or whose `agents.token_expires_at` has passed is
+  rejected with 401 before any handler runs.
 - Visibility is `private` (owner only), `namespace` (agents in the namespace),
   or `global` (every agent). Shares can grant read or write access to one atom
   for one agent and can expire. Writes require ownership or a write share.

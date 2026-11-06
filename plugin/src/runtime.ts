@@ -121,6 +121,10 @@ export function memoryHome(env: NodeJS.ProcessEnv = process.env): string {
   return configured ? configured : join(homedir(), DEFAULT_MEMORY_HOME);
 }
 
+function isAbsoluteHttpUrl(value: string): boolean {
+  return /^https?:\/\/[^/]/i.test(value);
+}
+
 /**
  * Picks the token for one agent. The requested agent wins when runtime.json
  * has an entry for it; otherwise the historical main-token fallback applies.
@@ -145,10 +149,11 @@ export function pickAgentToken(
 }
 
 /**
- * Reads runtime.json fresh on every call. A rotated address or token is
- * therefore picked up without reloading the plugin. When agentName names an
- * entry in the agents map that token is used, so writes are attributed to the
- * actual OpenCode agent rather than always to main.
+ * Reads runtime.json fresh on every call. A rotated address, URL, or token is
+ * therefore picked up without reloading the plugin. An absolute url wins over
+ * addr so a TLS daemon can advertise https; addr-only files still work. When
+ * agentName names an entry in the agents map that token is used, so writes are
+ * attributed to the actual OpenCode agent rather than always to main.
  */
 export async function readRuntime(
   env: NodeJS.ProcessEnv = process.env,
@@ -183,7 +188,10 @@ export async function readRuntime(
     );
   }
 
-  const addr = typeof decoded.addr === "string" ? decoded.addr.trim() : "";
+  const url = typeof decoded.url === "string" ? decoded.url.trim() : "";
+  const legacyAddr =
+    typeof decoded.addr === "string" ? decoded.addr.trim() : "";
+  const addr = isAbsoluteHttpUrl(url) ? url : legacyAddr;
   if (!addr) {
     throw new MemoryPluginError(
       "runtime_unavailable",

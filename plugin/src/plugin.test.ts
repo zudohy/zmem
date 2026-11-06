@@ -15,6 +15,7 @@ import {
   writeProbe,
   writeStartupProbe,
 } from "./probe";
+import { readRuntime } from "./runtime";
 import { memoryCoreServerPlugin, type V2ToolRegistration } from "./server";
 import { tools } from "./tools";
 
@@ -87,10 +88,16 @@ function writeRuntime(
   addr: string,
   token = "test-token",
   agents?: Record<string, string>,
+  url?: string,
 ): void {
   writeFileSync(
     join(home, "runtime.json"),
-    JSON.stringify({ version: 1, addr, agents: agents ?? { main: token } }),
+    JSON.stringify({
+      version: 1,
+      addr,
+      ...(url ? { url } : {}),
+      agents: agents ?? { main: token },
+    }),
     "utf8",
   );
 }
@@ -392,6 +399,46 @@ describe("tools against a fake daemon", () => {
     expect(first.requests).toHaveLength(1);
     expect(second.requests).toHaveLength(1);
     expect(second.requests[0]!.authorization).toBe("Bearer token-second");
+  });
+
+  test("prefers the published runtime url over addr", async () => {
+    const home = tempHome();
+    const daemon = startFakeDaemon();
+    writeRuntime(
+      home,
+      "127.0.0.1:1",
+      "url-token",
+      undefined,
+      `http://${daemon.addr}`,
+    );
+    process.env.MEMORY_HOME = home;
+
+    const listed = await callTool(tools.memory_list, {}, toolContext());
+
+    expect(listed.ok).toBe(true);
+    expect(daemon.requests).toHaveLength(1);
+    expect(daemon.requests[0]!.authorization).toBe("Bearer url-token");
+  });
+
+  test("readRuntime accepts an absolute https url and falls back to addr", async () => {
+    const home = tempHome();
+    writeRuntime(
+      home,
+      "127.0.0.1:1",
+      "url-token",
+      undefined,
+      "https://memory.example:7717/",
+    );
+    const secure = await readRuntime({ MEMORY_HOME: home }, "main");
+    expect(secure.addr).toBe("https://memory.example:7717/");
+
+    writeRuntime(home, "127.0.0.1:2", "addr-token");
+    const legacy = await readRuntime({ MEMORY_HOME: home }, "main");
+    expect(legacy.addr).toBe("127.0.0.1:2");
+
+    writeRuntime(home, "127.0.0.1:3", "addr-token", undefined, "ftp://bad");
+    const invalidUrl = await readRuntime({ MEMORY_HOME: home }, "main");
+    expect(invalidUrl.addr).toBe("127.0.0.1:3");
   });
 
   test("uses the first agent token when main is absent", async () => {
