@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -356,6 +358,127 @@ func TestCLI(t *testing.T) {
 		proofDoc := decodeAs[searchResponse](t, proofRun.stdout)
 		if !containsHit(proofDoc.Hits, "server-atom-1") {
 			t.Fatalf("HTTP search hits = %#v", proofDoc.Hits)
+		}
+	})
+}
+
+func TestCLIAddVisibility(t *testing.T) {
+	t.Run("direct mode", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "home")
+		if initRun := runCLI("--home", home, "--json", "init"); initRun.code != 0 {
+			t.Fatalf("init exit = %d, stderr = %s", initRun.code, initRun.stderr)
+		}
+
+		cfg, err := daemon.LoadRuntimeConfig(filepath.Join(home, runtimeFileName))
+		if err != nil {
+			t.Fatalf("LoadRuntimeConfig: %v", err)
+		}
+		cfg.Addr = "127.0.0.1:1"
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatalf("marshal runtime: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(home, runtimeFileName), raw, 0o600); err != nil {
+			t.Fatalf("rewrite runtime: %v", err)
+		}
+
+		privateRun := runCLI("--home", home, "--json", "add",
+			"Alice prefers private notes.", "--visibility", "private")
+		if privateRun.code != 0 {
+			t.Fatalf("private add exit = %d, stderr = %s", privateRun.code, privateRun.stderr)
+		}
+		privateDoc := decodeAs[addResponse](t, privateRun.stdout)
+		if len(privateDoc.Atoms) != 1 || privateDoc.Atoms[0].Visibility != string(domain.VisibilityPrivate) {
+			t.Fatalf("private add atoms = %#v", privateDoc.Atoms)
+		}
+
+		st, err := store.Open(filepath.Join(home, databaseName))
+		if err != nil {
+			t.Fatalf("store.Open: %v", err)
+		}
+		atom, err := st.GetAtom(context.Background(), privateDoc.Atoms[0].ID)
+		if err != nil {
+			t.Fatalf("GetAtom private: %v", err)
+		}
+		if atom.Visibility != domain.VisibilityPrivate {
+			t.Fatalf("stored private visibility = %q, want private", atom.Visibility)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatalf("close store: %v", err)
+		}
+
+		defaultRun := runCLI("--home", home, "--json", "add", "Alice prefers default notes.")
+		if defaultRun.code != 0 {
+			t.Fatalf("default add exit = %d, stderr = %s", defaultRun.code, defaultRun.stderr)
+		}
+		defaultDoc := decodeAs[addResponse](t, defaultRun.stdout)
+		if len(defaultDoc.Atoms) != 1 || defaultDoc.Atoms[0].Visibility != string(domain.VisibilityNamespace) {
+			t.Fatalf("default add atoms = %#v", defaultDoc.Atoms)
+		}
+
+		invalidRun := runCLI("--home", home, "--json", "add",
+			"Alice prefers invalid notes.", "--visibility", "secret")
+		if invalidRun.code != 2 {
+			t.Fatalf("invalid visibility exit = %d, want 2 (stderr %s)", invalidRun.code, invalidRun.stderr)
+		}
+		if !strings.Contains(invalidRun.stderr, "--visibility must be one of") {
+			t.Fatalf("invalid visibility stderr = %s", invalidRun.stderr)
+		}
+	})
+
+	t.Run("http mode sends visibility", func(t *testing.T) {
+		home := t.TempDir()
+		var gotMethod, gotPath, gotAuthorization string
+		var gotBody map[string]any
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/health" {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"status":"ok"}`)
+				return
+			}
+			gotMethod = r.Method
+			gotPath = r.URL.Path
+			gotAuthorization = r.Header.Get("Authorization")
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &gotBody)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"source_event_id":"event-http","created":true,`+
+				`"atoms":[{"id":"atom-http","text":"hello","status":"active","kind":"note","visibility":"private"}],`+
+				`"rejected":0}`)
+		}))
+		t.Cleanup(server.Close)
+
+		cfg := daemon.RuntimeConfig{
+			Version: 1,
+			Addr:    strings.TrimPrefix(server.URL, "http://"),
+			Agents:  map[string]string{defaultAgent: "token-http"},
+		}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatalf("marshal runtime: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(home, runtimeFileName), raw, 0o600); err != nil {
+			t.Fatalf("write runtime: %v", err)
+		}
+
+		run := runCLI("--home", home, "--json", "add", "hello", "--visibility", "private")
+		if run.code != 0 {
+			t.Fatalf("HTTP add exit = %d, stderr = %s", run.code, run.stderr)
+		}
+		if doc := decodeAs[addResponse](t, run.stdout); len(doc.Atoms) != 1 ||
+			doc.Atoms[0].Visibility != string(domain.VisibilityPrivate) {
+			t.Fatalf("HTTP add atoms = %#v", doc.Atoms)
+		}
+		if gotMethod != http.MethodPost || gotPath != "/v1/atoms" {
+			t.Fatalf("HTTP add request = %s %s, want POST /v1/atoms", gotMethod, gotPath)
+		}
+		if gotAuthorization != "Bearer token-http" {
+			t.Fatalf("HTTP add authorization = %q", gotAuthorization)
+		}
+		if gotBody["content"] != "hello" || gotBody["visibility"] != "private" || gotBody["type"] != "message" {
+			t.Fatalf("HTTP add body = %#v", gotBody)
 		}
 	})
 }

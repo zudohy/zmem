@@ -16,10 +16,11 @@ import (
 // pipeline endpoints. It intentionally carries no source text beyond the atom's
 // own text and never exposes token material.
 type atomSummaryView struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Status string `json:"status"`
-	Kind   string `json:"kind"`
+	ID         string `json:"id"`
+	Text       string `json:"text"`
+	Status     string `json:"status"`
+	Kind       string `json:"kind"`
+	Visibility string `json:"visibility"`
 }
 
 // atomCreateRequest is the POST /v1/atoms body. The actor, namespace, and agent
@@ -27,6 +28,7 @@ type atomSummaryView struct {
 type atomCreateRequest struct {
 	Content        string            `json:"content"`
 	Type           string            `json:"type"`
+	Visibility     string            `json:"visibility"`
 	IdempotencyKey string            `json:"idempotency_key"`
 	Metadata       map[string]string `json:"metadata"`
 	Actor          string            `json:"actor"`
@@ -104,6 +106,16 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 		return
 	}
 
+	visibility := domain.VisibilityNamespace
+	if raw := strings.TrimSpace(req.Visibility); raw != "" {
+		visibility = domain.Visibility(raw)
+		if !visibility.Valid() {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				"visibility must be one of private, namespace, global")
+			return
+		}
+	}
+
 	admission := &pipeline.Admission{Store: s.store}
 	atomizer := pipeline.NewAtomizer()
 
@@ -137,6 +149,7 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 		rejected = len(report.Rejected)
 
 		committer := pipeline.NewCommitter(s.store)
+		committer.Visibility = visibility
 		atoms := make([]domain.Atom, 0, len(report.Accepted))
 		for _, candidate := range report.Accepted {
 			atom, buildErr := committer.BuildAtom(event, candidate)
@@ -156,10 +169,11 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 	summaries := make([]atomSummaryView, 0, len(results))
 	for _, result := range results {
 		summaries = append(summaries, atomSummaryView{
-			ID:     result.Atom.ID,
-			Text:   result.Atom.Text,
-			Status: string(result.Atom.Status),
-			Kind:   string(result.Atom.Kind),
+			ID:         result.Atom.ID,
+			Text:       result.Atom.Text,
+			Status:     string(result.Atom.Status),
+			Kind:       string(result.Atom.Kind),
+			Visibility: string(result.Atom.Visibility),
 		})
 	}
 	status := http.StatusOK

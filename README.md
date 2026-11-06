@@ -31,6 +31,11 @@ The test suite covers the packages in this repository. That is not a claim of
 exhaustive coverage, and the documented commands are verified separately by
 `scripts/verify-docs.ps1`.
 
+Public write paths (`mem add`, `POST /v1/atoms`, and the `memory_add` tool)
+accept an explicit visibility of `private`, `namespace` (the default), or
+`global`. Unknown values are rejected instead of being silently stored as
+`namespace`.
+
 ## Quick start
 
 Install a release binary or build from source first, then put `mem` on `PATH`.

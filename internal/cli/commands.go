@@ -22,12 +22,20 @@ import (
 // cmdAdd ingests text through the full write pipeline. With a healthy daemon it
 // uses POST /v1/atoms; otherwise it opens the store directly.
 func cmdAdd(a *app, args []string) error {
-	positionals, _, _, err := parseCommandArgs(args, nil, nil)
+	positionals, values, _, err := parseCommandArgs(args, map[string]bool{"visibility": true}, nil)
 	if err != nil {
 		return err
 	}
 	if len(positionals) == 0 {
 		return usagef("add requires text or - for stdin")
+	}
+
+	visibility := domain.VisibilityNamespace
+	if raw, provided := values["visibility"]; provided {
+		visibility = domain.Visibility(strings.TrimSpace(raw))
+		if !visibility.Valid() {
+			return usagef("--visibility must be one of private, namespace, global")
+		}
 	}
 
 	var content string
@@ -53,9 +61,10 @@ func cmdAdd(a *app, args []string) error {
 	if mode.http != nil {
 		var response addResponse
 		if err := mode.http.doJSON("POST", "/v1/atoms", struct {
-			Content string `json:"content"`
-			Type    string `json:"type"`
-		}{Content: content, Type: string(domain.SourceMessage)}, &response); err != nil {
+			Content    string `json:"content"`
+			Type       string `json:"type"`
+			Visibility string `json:"visibility"`
+		}{Content: content, Type: string(domain.SourceMessage), Visibility: string(visibility)}, &response); err != nil {
 			return err
 		}
 		return a.respond(response, func(w io.Writer) { printAddResult(w, response) })
@@ -79,6 +88,7 @@ func cmdAdd(a *app, args []string) error {
 	normalizer := &pipeline.Normalizer{Policies: policies}
 	report := (&pipeline.Validator{}).Validate(event, normalizer.NormalizeAll(pipeline.NewAtomizer().AtomizeSource(event)))
 	committer := pipeline.NewCommitter(mode.store)
+	committer.Visibility = visibility
 	atoms := make([]domain.Atom, 0, len(report.Accepted))
 	for _, candidate := range report.Accepted {
 		atom, buildErr := committer.BuildAtom(event, candidate)
@@ -101,10 +111,11 @@ func cmdAdd(a *app, args []string) error {
 	}
 	for _, result := range results {
 		response.Atoms = append(response.Atoms, atomSummaryJSON{
-			ID:     result.Atom.ID,
-			Text:   result.Atom.Text,
-			Status: string(result.Atom.Status),
-			Kind:   string(result.Atom.Kind),
+			ID:         result.Atom.ID,
+			Text:       result.Atom.Text,
+			Status:     string(result.Atom.Status),
+			Kind:       string(result.Atom.Kind),
+			Visibility: string(result.Atom.Visibility),
 		})
 	}
 	return a.respond(response, func(w io.Writer) { printAddResult(w, response) })

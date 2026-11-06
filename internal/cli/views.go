@@ -85,10 +85,11 @@ type eventJSON struct {
 
 // atomSummaryJSON is the compact add result atom.
 type atomSummaryJSON struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Status string `json:"status"`
-	Kind   string `json:"kind"`
+	ID         string `json:"id"`
+	Text       string `json:"text"`
+	Status     string `json:"status"`
+	Kind       string `json:"kind"`
+	Visibility string `json:"visibility"`
 }
 
 // Response documents. Their JSON tags are intentionally identical in direct and

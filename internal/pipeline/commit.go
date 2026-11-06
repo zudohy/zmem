@@ -18,6 +18,10 @@ import (
 type Committer struct {
 	Store *store.Store
 	Now   func() time.Time
+	// Visibility is applied to every atom BuildAtom creates when it is a
+	// supported value. An unset or invalid value keeps the historical
+	// namespace-visible default.
+	Visibility domain.Visibility
 }
 
 // NewCommitter returns a Committer backed by s. Now defaults to time.Now.
@@ -45,10 +49,10 @@ func (c *Committer) Commit(ctx context.Context, source domain.SourceEvent, candi
 // BuildAtom constructs the atom a commit would persist for one normalized
 // candidate without touching the store. The atom starts a new version chain
 // (root_id=id, version=1, status=active), takes namespace and owner from the
-// source event, is namespace-visible, and copies the candidate's claim, text,
-// evidence, trust, scores, and validity window. EventTime comes from the source
-// occurrence time; RecordedAt comes from the source when non-zero, otherwise
-// from Now.
+// source event, uses the committer's visibility (namespace by default), and
+// copies the candidate's claim, text, evidence, trust, scores, and validity
+// window. EventTime comes from the source occurrence time; RecordedAt comes
+// from the source when non-zero, otherwise from Now.
 func (c *Committer) BuildAtom(source domain.SourceEvent, candidate NormalizedCandidate) (domain.Atom, error) {
 	id, err := newCommitAtomID()
 	if err != nil {
@@ -60,13 +64,18 @@ func (c *Committer) BuildAtom(source domain.SourceEvent, candidate NormalizedCan
 		recordedAt = c.nowUTC()
 	}
 
+	visibility := domain.VisibilityNamespace
+	if c != nil && c.Visibility.Valid() {
+		visibility = c.Visibility
+	}
+
 	return domain.Atom{
 		ID:          id,
 		RootID:      id,
 		Version:     1,
 		NamespaceID: source.NamespaceID,
 		OwnerAgent:  source.AgentID,
-		Visibility:  domain.VisibilityNamespace,
+		Visibility:  visibility,
 		Kind:        candidate.Kind,
 		Text:        candidate.Text,
 		Claim:       candidate.Claim,

@@ -65,7 +65,8 @@ Home layout:
 
 Commands:
   init                                    Create the home, default namespace, and main agent
-  add <text|->                            Add a memory (reads stdin for -)
+  add <text|-> [--visibility private|namespace|global]
+                                         Add a memory (reads stdin for -)
   search <query> [--limit N]              Search memory
   get <id>                               Read one atom
   list [--include-inactive] [--limit N]  List atoms

@@ -55,9 +55,12 @@ export interface ResolvedRuntime {
   token: string;
 }
 
+export type AtomVisibility = "private" | "namespace" | "global";
+
 export interface AddInput {
   content: string;
   type?: string;
+  visibility?: AtomVisibility;
   idempotency_key?: string;
   metadata?: Record<string, string>;
 }

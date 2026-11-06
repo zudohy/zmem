@@ -161,6 +161,39 @@ func TestReextractDiff(t *testing.T) {
 		}
 	})
 
+	t.Run("re-extraction preserves source event visibility", func(t *testing.T) {
+		f := newLifecycleFixture(t)
+		f.lifecycle.Committer.Visibility = domain.VisibilityPrivate
+		source := f.ingest(lifecycleContent)
+		f.apply(source.ID)
+
+		for _, atom := range f.activeAtoms() {
+			if atom.Visibility != domain.VisibilityPrivate {
+				t.Fatalf("initial atom %s visibility = %q, want private", atom.ID, atom.Visibility)
+			}
+		}
+
+		target := f.atomByPredicate("prefers")
+		if err := f.lifecycle.Delete(f.ctx, target.ID, lifecycleActor); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+
+		// The committer's own value must not decide: Apply derives visibility
+		// from the atoms already tied to this source event.
+		f.lifecycle.Committer.Visibility = domain.VisibilityNamespace
+		result := f.apply(source.ID)
+		if len(result.AddedAtomIDs) != 1 {
+			t.Fatalf("re-added atoms = %v, want exactly one", result.AddedAtomIDs)
+		}
+		added, err := f.store.GetAtom(f.ctx, result.AddedAtomIDs[0])
+		if err != nil {
+			t.Fatalf("GetAtom re-added: %v", err)
+		}
+		if added.Visibility != domain.VisibilityPrivate {
+			t.Fatalf("re-added atom visibility = %q, want private", added.Visibility)
+		}
+	})
+
 	t.Run("stale extracted atom is removed", func(t *testing.T) {
 		f := newLifecycleFixture(t)
 		source := f.ingest(lifecycleContent)

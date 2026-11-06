@@ -123,9 +123,11 @@ act as the agent until you rotate them.
 
 The daemon accepts only loopback connections and rejects a request that names a
 different actor than the token. Visibility is private, namespace, or global,
-and shares can grant read or write access to one atom for one agent. Those rules
-limit accidental sharing between agents. They do not protect against a local
-user or process that can read the database directly.
+and shares can grant read or write access to one atom for one agent. New atoms
+default to `namespace`; a client can request `private` (owner only until a share
+is granted) or `global` through `mem add --visibility`, `POST /v1/atoms`, or the
+plugin. Those rules limit accidental sharing between agents. They do not protect
+against a local user or process that can read the database directly.
 
 ## Summary
 

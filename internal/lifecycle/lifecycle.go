@@ -273,8 +273,12 @@ func (l *Lifecycle) Apply(ctx context.Context, sourceEventID, actor string) (Ree
 	}
 
 	addAtoms := make([]domain.Atom, 0, len(diff.Added))
+	committer := *l.Committer
+	if visibility, found := sourceEventVisibility(diff.Unchanged, diff.Removed); found {
+		committer.Visibility = visibility
+	}
 	for _, candidate := range diff.Added {
-		atom, err := l.Committer.BuildAtom(source, candidate)
+		atom, err := committer.BuildAtom(source, candidate)
 		if err != nil {
 			return ReextractResult{}, err
 		}
@@ -294,6 +298,35 @@ func (l *Lifecycle) Apply(ctx context.Context, sourceEventID, actor string) (Ree
 	}
 	result.RemovedAtomIDs = append(result.RemovedAtomIDs, removeIDs...)
 	return result, nil
+}
+
+// sourceEventVisibility returns the visibility shared by every existing atom
+// derived from one source event. A missing set reports false so the caller's
+// configured default applies; atoms created through the public write paths
+// share one visibility, so replacements keep it, while an invalid or mixed set
+// falls back to the namespace default.
+func sourceEventVisibility(groups ...[]domain.Atom) (domain.Visibility, bool) {
+	shared := domain.Visibility("")
+	found := false
+	for _, atoms := range groups {
+		for _, atom := range atoms {
+			if !atom.Visibility.Valid() {
+				return domain.VisibilityNamespace, true
+			}
+			if !found {
+				shared = atom.Visibility
+				found = true
+				continue
+			}
+			if shared != atom.Visibility {
+				return domain.VisibilityNamespace, true
+			}
+		}
+	}
+	if !found {
+		return "", false
+	}
+	return shared, true
 }
 
 // requirePipeline reports whether the extraction stages and clock are wired.

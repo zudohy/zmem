@@ -173,10 +173,11 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 
 	writeJSON(w, http.StatusCreated, toolErrorResponse{
 		Atom: atomSummaryView{
-			ID:     stored.ID,
-			Text:   stored.Text,
-			Status: string(stored.Status),
-			Kind:   string(stored.Kind),
+			ID:         stored.ID,
+			Text:       stored.Text,
+			Status:     string(stored.Status),
+			Kind:       string(stored.Kind),
+			Visibility: string(stored.Visibility),
 		},
 	})
 }

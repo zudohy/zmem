@@ -190,6 +190,8 @@ Add a memory:
 mem add "Alice prefers dark mode"
 "Alice prefers dark mode" | mem add -
 mem add "Alice prefers dark mode" --json
+mem add "Alice keeps the deploy key private" --visibility private
+mem add "The release checklist is shared" --visibility global
 ```
 
 Input is trimmed and must contain between 3 and 100000 runes with at least one
@@ -197,6 +199,11 @@ letter or digit. The write pipeline redacts known secret patterns before the
 source event is stored. The human output is `<atom-id> <status> <text>`; JSON
 output includes `source_event_id`, the stored event, created atoms, and a
 rejected count.
+
+`--visibility` accepts `private`, `namespace`, or `global` and defaults to
+`namespace`. `private` atoms are readable only by the owner until a read share
+is granted. Any other value is a usage error; it is never silently stored as
+`namespace`.
 
 Search:
 
@@ -608,10 +615,15 @@ account that runs the daemon and the host.
   and may get, patch, or delete only its own namespace; another namespace is
   reported as not found. This boundary is derived from the bearer token, not
   from a client-supplied role, and there is no OIDC or role table.
-- Visibility is `private` (owner only), `namespace` (agents in the namespace),
-  or `global` (every agent). Shares can grant read or write access to one atom
-  for one agent and can expire. Writes require ownership or a write share.
-  Cross-namespace atoms the agent cannot read are reported as not found.
+- Visibility is `private` (owner only), `namespace` (agents in the namespace, the
+  default for every write), or `global` (every agent). The public write surfaces
+  set it explicitly: `mem add --visibility`, `POST /v1/atoms` (`visibility`), and
+  the plugin's `memory_add` tool. An unknown value is rejected with a usage error
+  or `400 invalid_request`; it is never stored as `namespace`. Shares can grant
+  read or write access to one atom for one agent and can expire. A private atom
+  is owner-only until `POST /v1/shares` grants access; `DELETE /v1/shares/<id>`
+  revokes it. Writes require ownership or a write share. Cross-namespace atoms
+  the agent cannot read are reported as not found.
 - Admission redacts private key blocks, OpenAI-style keys, AWS access key IDs,
   GitHub tokens, bearer tokens, and `api_key` assignments before storage. The
   redaction report stores pattern names and counts, never matched text.

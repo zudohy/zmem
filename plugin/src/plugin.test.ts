@@ -257,6 +257,11 @@ describe("tool schemas", () => {
         metadata: { source: "test" },
       }).success,
     ).toBe(true);
+    for (const visibility of ["private", "namespace", "global"]) {
+      expect(
+        validate(tools.memory_add, { content: "hello", visibility }).success,
+      ).toBe(true);
+    }
     expect(validate(tools.memory_search, { query: "hello" }).success).toBe(true);
     expect(validate(tools.memory_get, { id: "atom-1" }).success).toBe(true);
     expect(validate(tools.memory_list, {}).success).toBe(true);
@@ -271,6 +276,10 @@ describe("tool schemas", () => {
 
   test("reject invalid arguments", () => {
     expect(validate(tools.memory_add, {}).success).toBe(false);
+    expect(
+      validate(tools.memory_add, { content: "hello", visibility: "secret" })
+        .success,
+    ).toBe(false);
     expect(validate(tools.memory_search, {}).success).toBe(false);
     expect(validate(tools.memory_get, {}).success).toBe(false);
     expect(validate(tools.memory_list, { limit: -1 }).success).toBe(false);
@@ -382,6 +391,35 @@ describe("tools against a fake daemon", () => {
     last = daemon.requests.at(-1)!;
     expect(last.method).toBe("DELETE");
     expect(last.path).toBe("/v1/atoms/atom%2Fone");
+  });
+
+  test("memory_add forwards visibility only when supplied", async () => {
+    const home = tempHome();
+    const daemon = startFakeDaemon();
+    writeRuntime(home, daemon.addr, "token-visibility");
+    process.env.MEMORY_HOME = home;
+    const context = toolContext();
+
+    const privateAdd = await callTool(
+      tools.memory_add,
+      { content: "private fact", visibility: "private" },
+      context,
+    );
+    expect(privateAdd.ok).toBe(true);
+    expect(JSON.parse(daemon.requests.at(-1)!.body)).toEqual({
+      content: "private fact",
+      visibility: "private",
+    });
+
+    const defaultAdd = await callTool(
+      tools.memory_add,
+      { content: "default fact" },
+      context,
+    );
+    expect(defaultAdd.ok).toBe(true);
+    expect(JSON.parse(daemon.requests.at(-1)!.body)).toEqual({
+      content: "default fact",
+    });
   });
 
   test("reads runtime.json on every call so rotation is picked up", async () => {

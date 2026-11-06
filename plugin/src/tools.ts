@@ -11,6 +11,12 @@ export const tools = {
         .string()
         .optional()
         .describe("Optional source type for the memory"),
+      visibility: tool.schema
+        .enum(["private", "namespace", "global"])
+        .optional()
+        .describe(
+          "Who may read the memory: private (owner only), namespace, or global. Defaults to namespace.",
+        ),
       idempotency_key: tool.schema
         .string()
         .optional()
