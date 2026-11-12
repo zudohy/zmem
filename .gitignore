@@ -21,3 +21,6 @@ plugin/node_modules/
 # Secrets and local configuration
 .env
 .env.*
+
+# Private portable memory snapshot
+!data/memory.db
