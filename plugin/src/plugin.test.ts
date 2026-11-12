@@ -16,7 +16,10 @@ import {
   writeStartupProbe,
 } from "./probe";
 import { readRuntime } from "./runtime";
-import { memoryCoreServerPlugin, type V2ToolRegistration } from "./server";
+import {
+  createMemoryCoreServerPlugin,
+  type V2ToolRegistration,
+} from "./server";
 import { tools } from "./tools";
 
 type AnyTool = {
@@ -725,7 +728,7 @@ describe("capability probe", () => {
     process.env.MEMORY_HOME = home;
     process.env.MEMORY_PROBE_PATH = probePath;
 
-    const hooks = await plugin({} as never);
+    const hooks = await plugin.server({} as never);
     expect(Object.keys(hooks.tool ?? {}).sort()).toEqual([
       "memory_add",
       "memory_delete",
@@ -769,7 +772,8 @@ describe("V2 server plugin", () => {
     process.env.OPENCODE_CONFIG = configPath;
 
     const registered: V2ToolRegistration[] = [];
-    await memoryCoreServerPlugin.setup({
+    const plugin = createMemoryCoreServerPlugin();
+    await plugin.setup({
       app: { version: "2.2.1" },
       tool: {
         transform(edit) {
@@ -808,6 +812,62 @@ describe("V2 server plugin", () => {
     expect(probe.home).toBe(home);
   });
 
+  test("runs host setup once and shares the tool registry across agents", async () => {
+    const home = tempHome();
+    process.env.MEMORY_HOME = home;
+    const configPath = join(home, "opencode.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ plugins: ["C:/memory-core/plugin"] }),
+      "utf8",
+    );
+    process.env.OPENCODE_CONFIG = configPath;
+
+    const registered: V2ToolRegistration[] = [];
+    const hooks: string[] = [];
+    const plugin = createMemoryCoreServerPlugin();
+    const context = {
+      app: { version: "2.2.1" },
+      tool: {
+        transform(edit: (editor: { add: (value: V2ToolRegistration) => void }) => void) {
+          edit({
+            add(registration: V2ToolRegistration) {
+              registered.push(registration);
+            },
+          });
+        },
+        async hook(name: string) {
+          hooks.push(`tool.${name}`);
+          return {};
+        },
+      },
+      session: {
+        async hook(name: string) {
+          hooks.push(`session.${name}`);
+          return {};
+        },
+      },
+    };
+
+    await plugin.setup(context);
+    await plugin.setup(context);
+
+    expect(registered.map((entry) => entry.name).sort()).toEqual([
+      "memory_add",
+      "memory_delete",
+      "memory_get",
+      "memory_list",
+      "memory_search",
+      "memory_update",
+    ]);
+    expect(hooks.sort()).toEqual([
+      "session.compaction",
+      "session.context",
+      "session.prompt",
+      "tool.execute.after",
+    ]);
+  });
+
   test("registers the V2 session and tool hooks on the loaded server entry", async () => {
     const home = tempHome();
     process.env.MEMORY_HOME = home;
@@ -820,7 +880,8 @@ describe("V2 server plugin", () => {
     process.env.OPENCODE_CONFIG = configPath;
 
     const hooks: string[] = [];
-    await memoryCoreServerPlugin.setup({
+    const plugin = createMemoryCoreServerPlugin();
+    await plugin.setup({
       app: { version: "2.2.1" },
       tool: {
         transform(edit) {

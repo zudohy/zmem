@@ -47,50 +47,59 @@ function resultContent(result: unknown): string {
   return JSON.stringify(result);
 }
 
-/**
- * The OpenCode V2 server part. The host exports the V2 module through the
- * "server" package entry; the legacy default export in index.ts remains for
- * V1 hosts. Both paths share the same tool definitions and per-agent token
- * selection.
- */
-export const memoryCoreServerPlugin: V2Plugin = {
-  id: SERVER_PLUGIN_ID,
-  async setup(context) {
-    configureTrace();
-    pluginTrace("setup_start", { hostVersion: context?.app?.version ?? "" });
-    try {
-      writeHostProbe(context?.app?.version);
-      pluginTrace("probe_written");
-    } catch {
-      pluginTrace("probe_failed");
-      console.error("[memory-core] capability probe could not be written");
+async function initialize(context: V2PluginContext): Promise<void> {
+  configureTrace();
+  pluginTrace("setup_start", { hostVersion: context?.app?.version ?? "" });
+  try {
+    writeHostProbe(context?.app?.version);
+    pluginTrace("probe_written");
+  } catch {
+    pluginTrace("probe_failed");
+    console.error("[memory-core] capability probe could not be written");
+  }
+
+  // Hooks first: on OpenCode 2.2.1, session hooks registered after
+  // tool.transform are not invoked. The v2 types omit session/tool hooks.
+  const registration = await registerMemoryHooksV2(context);
+  pluginTrace("hooks_registered", {
+    registered: registration.registered,
+    unavailable: registration.unavailable,
+  });
+
+  await context.tool.transform((editor) => {
+    for (const [name, definition] of Object.entries(tools)) {
+      editor.add({
+        name,
+        description: definition.description,
+        input: tool.schema.toJSONSchema(tool.schema.object(definition.args)),
+        async execute(input, toolContext) {
+          const result = await definition.execute(
+            input as never,
+            toolContext as never,
+          );
+          return { content: resultContent(result) };
+        },
+      });
     }
+  });
+  pluginTrace("setup_complete");
+}
 
-    // Hooks first: on OpenCode 2.2.1, session hooks registered after
-    // tool.transform are not invoked. The v2 types omit session/tool hooks.
-    const registration = await registerMemoryHooksV2(context);
-    pluginTrace("hooks_registered", {
-      registered: registration.registered,
-      unavailable: registration.unavailable,
-    });
-
-    await context.tool.transform((editor) => {
-      for (const [name, definition] of Object.entries(tools)) {
-        editor.add({
-          name,
-          description: definition.description,
-          input: tool.schema.toJSONSchema(tool.schema.object(definition.args)),
-          async execute(input, toolContext) {
-            const result = await definition.execute(
-              input as never,
-              toolContext as never,
-            );
-            return { content: resultContent(result) };
-          },
-        });
+export function createMemoryCoreServerPlugin(): V2Plugin {
+  let setupPromise: Promise<void> | undefined;
+  return {
+    id: SERVER_PLUGIN_ID,
+    setup(context) {
+      if (setupPromise) {
+        pluginTrace("setup_reused");
+        return setupPromise;
       }
-    });
-  },
-};
+      setupPromise = initialize(context);
+      return setupPromise;
+    },
+  };
+}
+
+export const memoryCoreServerPlugin = createMemoryCoreServerPlugin();
 
 export default memoryCoreServerPlugin;

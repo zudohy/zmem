@@ -17,7 +17,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "build:v1": "bun build src/v1-entry.ts --target=node --format=esm --external @opencode-ai/plugin --outfile=v1/index.js"
   },
   "dependencies": {
     "@opencode-ai/plugin": "1.19.5"

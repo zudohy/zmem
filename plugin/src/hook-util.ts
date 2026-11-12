@@ -175,19 +175,34 @@ const SEARCH_STOPWORDS = new Set([
 ]);
 
 const SEARCH_TERM = /[\p{L}\p{N}_]+/gu;
+const SENTENCE_SPLIT = /[?!.。！？；;\n]+/;
+const INSTRUCTION_PREFIX = /^(?:不要|请|只|回答|输出|记住|调用|根据|please|do not|use|answer|reply)/i;
 
 function contentTerms(value: string): string[] {
   const matched = value.match(SEARCH_TERM) ?? [];
   return matched.filter((term) => !SEARCH_STOPWORDS.has(term.toLowerCase()));
 }
 
-// FTS5 treats every term as AND and rejects bare punctuation, so a natural
-// question needs its first sentence and question words reduced to terms.
+function queryCandidates(text: string): string[] {
+  const candidates: string[] = [];
+  for (const raw of text.split(SENTENCE_SPLIT)) {
+    let value = raw.trim();
+    if (!value) continue;
+    const colon = Math.max(value.lastIndexOf("："), value.lastIndexOf(":"));
+    if (colon >= 0 && colon < value.length - 1) {
+      value = value.slice(colon + 1).trim();
+    }
+    if (!value || INSTRUCTION_PREFIX.test(value)) continue;
+    if (contentTerms(value).length > 0) candidates.push(value);
+  }
+  return candidates;
+}
+
 export function searchQuery(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return "";
-  const firstSentence = trimmed.split(/[?!.\n]/, 1)[0] ?? trimmed;
-  const selected = contentTerms(firstSentence);
-  const terms = selected.length > 0 ? selected : contentTerms(trimmed);
+  const candidates = queryCandidates(trimmed);
+  const selected = candidates.length > 0 ? candidates : [trimmed];
+  const terms = selected.flatMap(contentTerms);
   return terms.slice(0, 8).join(" ").slice(0, 2_000);
 }

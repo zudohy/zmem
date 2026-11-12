@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode-ai/plugin";
 import { createMemoryHooks } from "./hooks";
 import { writeStartupProbe } from "./probe";
+import { configureTrace, pluginTrace } from "./trace";
 import { tools } from "./tools";
 
 function writeProbeSafely(config: unknown): void {
@@ -13,18 +14,27 @@ function writeProbeSafely(config: unknown): void {
   }
 }
 
-const MemoryCorePlugin: Plugin = async () => {
+export const MemoryCorePlugin: Plugin = async () => {
+  configureTrace();
+  pluginTrace("v1_server_start");
   // Record what is knowable before the config hook runs; the config hook then
   // records the observed config key. The config object is never modified.
   writeProbeSafely(undefined);
 
-  return {
-    config: async (config) => {
+  const hooks = {
+    config: async (config: unknown) => {
       writeProbeSafely(config);
     },
     tool: tools,
     ...createMemoryHooks(),
   };
+  pluginTrace("v1_hooks_registered");
+  return hooks;
 };
 
-export default MemoryCorePlugin;
+const pluginModule = {
+  id: "memory-core",
+  server: MemoryCorePlugin,
+};
+
+export default pluginModule;

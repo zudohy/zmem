@@ -9,6 +9,7 @@ import {
   outputErrorMarker,
   type HookDeps,
 } from "./hook-util";
+import { pluginTrace } from "./trace";
 
 export {
   COMPACTING_QUERY,
@@ -79,6 +80,11 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
       try {
         const parts = Array.isArray(output?.parts) ? output.parts : [];
         const text = textOfParts(parts);
+        pluginTrace("v1_chat_message", {
+          sessionID: input.sessionID,
+          messageID: input.messageID,
+          text_length: text.length,
+        });
         if (!text) return;
         core.capture({
           sessionID: input.sessionID,
@@ -94,6 +100,10 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
     "experimental.chat.messages.transform": async (_input, output) => {
       try {
         const messages = Array.isArray(output?.messages) ? output.messages : [];
+        pluginTrace("v1_transform_enter", {
+          messages: messages.length,
+          marker: hasMarker(messages),
+        });
         if (messages.length === 0 || hasMarker(messages)) return;
 
         const target = lastUserMessage(messages);
@@ -107,8 +117,16 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
         const query = textOfParts(target.parts);
         if (!query) return;
 
+        pluginTrace("v1_transform_fetch", {
+          sessionID,
+          messageID,
+          query_length: query.length,
+        });
         const text = await core.injectContext(key, query);
-        if (!text || !Array.isArray(target.parts)) return;
+        if (!text || !Array.isArray(target.parts)) {
+          pluginTrace("v1_transform_empty", { sessionID, messageID });
+          return;
+        }
 
         target.parts.push({
           id: syntheticPartID(key, now()),
@@ -117,6 +135,11 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
           type: "text",
           text,
           synthetic: true,
+        });
+        pluginTrace("v1_transform_injected", {
+          sessionID,
+          messageID,
+          text_length: text.length,
         });
       } catch {
         return;

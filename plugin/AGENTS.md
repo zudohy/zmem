@@ -7,8 +7,8 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 | Task | File | Notes |
 |------|------|-------|
 | Package exports | `package.json` | `"."` -> `src/index.ts` (V1), `"./server"` -> `src/server.ts` (V2) |
-| V1 entry | `src/index.ts` | default async `Plugin`; `config`, `tool: tools`, `...createMemoryHooks()` |
-| V2 entry | `src/server.ts` | `{id:"memory-core", setup}`; hooks first, then `tool.transform` |
+| V1 entry | `src/index.ts` | default async `Plugin`; `config`, `tool: tools`, `...createMemoryHooks()`; bundled `v1/index.js` is the host-facing V1 file |
+| V2 entry | `src/server.ts` | host-level singleton `{id:"memory-core", setup}`; hooks first, then `tool.transform`; setup runs once per host |
 | V1 hooks | `src/hooks.ts` | `chat.message`, `experimental.chat.messages.transform`, `experimental.session.compacting`, `tool.execute.after` |
 | V2 hooks | `src/v2-hooks.ts` | `session.prompt/context/compaction`, `tool.execute.after` |
 | Shared core | `src/hook-core.ts` | capture/context/tool-error, dedupe sets, 120 ms budget, one spawn attempt |
@@ -21,6 +21,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 ## INVARIANTS
 - OpenCode 2.2.1 loads `./server`; V1 hosts load `.`. Keep both paths functional and sharing the same tools/core.
 - In V2 `setup`, register `registerMemoryHooksV2(context)` **before** `context.tool.transform`; on 2.2.1, hooks registered after transform are not invoked.
+- V2 `server.ts` is a host-level singleton. `setup` must be idempotent; agents share one plugin instance and one daemon. Per-agent state belongs in `context.agent`, never in module globals.
 - V2 must not be tool-only: the loaded entry must register the four hooks and the six tools.
 - `runtime.json` is re-read on every call; `url` wins over `addr`; token selection is by `ToolContext.agent` id, then `main`, then first token.
 - All hooks fail open: no unhandled throw, no blocking the turn; context budget is 120 ms; daemon-down injects nothing.
@@ -41,7 +42,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 ## TESTS
 - `bun:test` only; fake daemon via `Bun.serve({hostname:"127.0.0.1", port:0, fetch})`.
 - Snapshot/restore `MEM_HOME`, `MEMORY_HOME`, `MEMORY_PROBE_PATH`, `OPENCODE_VERSION`, `OPENCODE_CONFIG`; remove temp homes/servers in `afterEach`/`afterAll`.
-- `plugin.test.ts` covers schemas, six tools, token routing, runtime URL precedence, errors, probe, V2 hooks.
+- `plugin.test.ts` covers schemas, six tools, token routing, runtime URL precedence, errors, probe, V2 hooks, and idempotent host setup.
 - `hooks.test.ts` covers idempotent capture, once-only injection, fence, compaction, tool errors, fail-open timing, FTS query shaping.
 - Real-host acceptance is in `../scripts/opencode-hooks-smoke.ps1`; it uses temp XDG/config and checks the real config hash.
 
