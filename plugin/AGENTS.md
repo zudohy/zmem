@@ -11,7 +11,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 | V2 entry | `src/server.ts` | `{id:"memory-core", setup}`; hooks first, then `tool.transform` |
 | V1 hooks | `src/hooks.ts` | `chat.message`, `experimental.chat.messages.transform`, `experimental.session.compacting`, `tool.execute.after` |
 | V2 hooks | `src/v2-hooks.ts` | `session.prompt/context/compaction`, `tool.execute.after` |
-| Shared core | `src/hook-core.ts` | capture/context/tool-error, dedupe sets, 50 ms budget, one spawn attempt |
+| Shared core | `src/hook-core.ts` | capture/context/tool-error, dedupe sets, 120 ms budget, one spawn attempt |
 | Shared utilities | `src/hook-util.ts` | marker, keys, search shaping, trace, bounds |
 | Runtime/client | `src/runtime.ts` | runtime.json per call, token selection, fetch, 5 s timeout, envelopes |
 | Tools | `src/tools.ts` | six tool schemas |
@@ -23,7 +23,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 - In V2 `setup`, register `registerMemoryHooksV2(context)` **before** `context.tool.transform`; on 2.2.1, hooks registered after transform are not invoked.
 - V2 must not be tool-only: the loaded entry must register the four hooks and the six tools.
 - `runtime.json` is re-read on every call; `url` wins over `addr`; token selection is by `ToolContext.agent` id, then `main`, then first token.
-- All hooks fail open: no unhandled throw, no blocking the turn; context budget is 50 ms; daemon-down injects nothing.
+- All hooks fail open: no unhandled throw, no blocking the turn; context budget is 120 ms; daemon-down injects nothing.
 - Context uses `## Memory Context`, is injected once per prompt key, and never stores the block in conversation history. Tool/external content stays under the untrusted header and `> ` blockquote.
 - Requests use bearer auth, JSON envelopes `{ok:true,data}` / `{ok:false,error:{code,message,status?,daemonCode?}}`, and 5 s timeout. Never disable TLS verification.
 - Probe failure is diagnostic only (`console.error`); it must not block tool loading.

@@ -8,6 +8,7 @@ import {
   outputErrorMarker,
   type HookDeps,
 } from "./hook-util";
+import { pluginTrace } from "./trace";
 
 export interface V2SessionHookContext {
   session?: {
@@ -143,6 +144,7 @@ export async function registerMemoryHooksV2(
   const session = context.session;
   if (!session || typeof session.hook !== "function") {
     unavailable.push("session");
+    pluginTrace("session_unavailable");
     return { registered, unavailable };
   }
   const sessionHook = session.hook.bind(session);
@@ -154,8 +156,10 @@ export async function registerMemoryHooksV2(
     try {
       await sessionHook(name, callback);
       registered.push(`session.${name}`);
+      pluginTrace("session_hook_registered", { name });
     } catch {
       unavailable.push(`session.${name}`);
+      pluginTrace("session_hook_register_failed", { name });
     }
   }
 
@@ -170,6 +174,11 @@ export async function registerMemoryHooksV2(
 
       const key = captureKey(sessionID, messageID || undefined, text);
       pending.set(sessionID, { key, query: text });
+      pluginTrace("session_prompt", {
+        sessionID,
+        messageID,
+        text_length: text.length,
+      });
       core.capture({ sessionID, messageID: messageID || undefined, text });
     } catch {
       return;
@@ -180,19 +189,51 @@ export async function registerMemoryHooksV2(
     try {
       const input = isRecord(raw) ? raw : {};
       const system = input.system;
-      if (!Array.isArray(system) || systemHasMarker(system)) return;
-
       const sessionID = stringField(input.sessionID);
+      pluginTrace("session_context_enter", {
+        sessionID,
+        system_is_array: Array.isArray(system),
+        system_length: Array.isArray(system) ? system.length : 0,
+      });
+      if (!Array.isArray(system)) {
+        pluginTrace("session_context_skip", { reason: "system_not_array" });
+        return;
+      }
+      if (systemHasMarker(system)) {
+        pluginTrace("session_context_skip", { reason: "marker_present" });
+        return;
+      }
+
       const active = sessionID ? pending.get(sessionID) : undefined;
       const key = active?.key ?? (sessionID ? `${sessionID}:context` : "");
-      if (!key) return;
+      if (!key) {
+        pluginTrace("session_context_skip", { reason: "no_key" });
+        return;
+      }
 
       const query = active?.query || lastUserQuery(input.messages);
-      if (!query) return;
+      if (!query) {
+        pluginTrace("session_context_skip", { reason: "no_query" });
+        return;
+      }
 
+      pluginTrace("session_context_fetch", {
+        sessionID,
+        key,
+        query_length: query.length,
+        has_pending: Boolean(active),
+      });
       const text = await core.injectContext(key, query);
-      if (!text) return;
+      if (!text) {
+        pluginTrace("session_context_empty", { sessionID, key });
+        return;
+      }
       system.push({ type: "text", text });
+      pluginTrace("session_context_injected", {
+        sessionID,
+        key,
+        text_length: text.length,
+      });
     } catch {
       return;
     }

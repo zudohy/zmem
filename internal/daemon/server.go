@@ -107,6 +107,10 @@ func (s *Server) ListenAndServe() error {
 func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.extractCancel != nil {
+		s.extractCancel()
+	}
+	s.extractWG.Wait()
 	if s.writer != nil {
 		s.writer.Stop()
 	}

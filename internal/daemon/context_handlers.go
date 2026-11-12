@@ -4,22 +4,27 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"memory-core/internal/domain"
 	"memory-core/internal/pipeline"
 	"memory-core/internal/retrieval"
+	"memory-core/internal/segment"
+	"memory-core/internal/store"
 )
 
 // contextRequest is the POST /v1/context body. The authenticated token supplies
 // the namespace and agent identity; no caller-controlled scope is accepted.
 type contextRequest struct {
-	Query       string `json:"query"`
-	TokenBudget int    `json:"token_budget"`
-	Limit       int    `json:"limit"`
+	Query        string `json:"query"`
+	TokenBudget  int    `json:"token_budget"`
+	Limit        int    `json:"limit"`
+	FallbackCore bool   `json:"fallback_core"`
 }
 
 // contextResponse is the assembled prompt block. The text already carries the
@@ -67,9 +72,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 	searcher := retrieval.NewHybridSearcher(s.store)
 	searcher.FTS.MaxLimit = searchCandidateLimit
 	searcher.Entity.MaxLimit = searchCandidateLimit
-	fused, err := searcher.Search(r.Context(), query, retrieval.Filter{
-		Limit: searchCandidateLimit,
-	})
+	fused, err := s.contextFusedHits(r.Context(), searcher, query)
 	if err != nil {
 		writeSearchError(w, err)
 		return
@@ -96,11 +99,146 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 	for _, hit := range scored {
 		atoms = append(atoms, hit.Atom)
 	}
+	if len(atoms) == 0 && req.FallbackCore {
+		atoms, err = s.contextCoreAtoms(r.Context(), agent, grants)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+			return
+		}
+	}
 	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(atoms)
 	writeJSON(w, http.StatusOK, contextResponse{
 		Text:       block.Text,
 		UsedTokens: block.UsedTokens,
 	})
+}
+
+const (
+	contextQueryFallbackLimit = 4
+	contextCoreCandidateLimit = 24
+	contextCoreLimit          = 8
+)
+
+var contextQueryStopTerms = map[string]struct{}{
+	"a": {}, "an": {}, "and": {}, "are": {}, "as": {}, "at": {}, "be": {},
+	"by": {}, "for": {}, "from": {}, "how": {}, "in": {}, "is": {}, "it": {},
+	"of": {}, "on": {}, "or": {}, "that": {}, "the": {}, "this": {}, "to": {},
+	"was": {}, "what": {}, "when": {}, "where": {}, "which": {}, "who": {},
+	"why": {}, "with": {}, "would": {},
+	"为什么": {}, "什么": {}, "怎么": {}, "如何": {}, "我们": {}, "你们": {},
+	"他们": {}, "这个": {}, "那个": {}, "一个": {}, "一下": {}, "直接": {},
+	"不会": {}, "没有": {}, "可以": {}, "需要": {}, "请问": {}, "里面": {},
+	"过程": {}, "对话": {},
+}
+
+// contextFusedHits first tries the complete user query, then short token
+// variants when the full query is too restrictive for FTS5's AND semantics.
+// The variants are merged in deterministic order and deduplicated by atom id.
+func (s *Server) contextFusedHits(ctx context.Context, searcher *retrieval.HybridSearcher, query string) ([]retrieval.FusedHit, error) {
+	filter := retrieval.Filter{Limit: searchCandidateLimit}
+	safeQuery := strings.Join(contextQueryTerms(query), " ")
+	if safeQuery == "" {
+		return nil, nil
+	}
+	primary, err := searcher.Search(ctx, safeQuery, filter)
+	if err != nil {
+		if !errors.Is(err, retrieval.ErrInvalidQuery) {
+			return nil, err
+		}
+		primary = nil
+	}
+	if len(primary) >= 3 {
+		return primary, nil
+	}
+
+	merged := append([]retrieval.FusedHit(nil), primary...)
+	seen := make(map[string]struct{}, len(merged))
+	for _, hit := range merged {
+		seen[hit.Atom.ID] = struct{}{}
+	}
+	for _, variant := range contextQueryVariants(query) {
+		hits, searchErr := searcher.Search(ctx, variant, filter)
+		if searchErr != nil {
+			if errors.Is(searchErr, retrieval.ErrInvalidQuery) || errors.Is(searchErr, retrieval.ErrEmptyQuery) {
+				continue
+			}
+			return nil, searchErr
+		}
+		for _, hit := range hits {
+			if _, exists := seen[hit.Atom.ID]; exists {
+				continue
+			}
+			seen[hit.Atom.ID] = struct{}{}
+			merged = append(merged, hit)
+		}
+	}
+	return merged, nil
+}
+
+// contextQueryVariants reduces a natural-language question to a few high-signal
+// terms. It deliberately excludes common question words so a long Chinese
+// prompt does not become an impossible all-terms FTS query.
+func contextQueryVariants(query string) []string {
+	terms := contextQueryTerms(query)
+	result := make([]string, 0, contextQueryFallbackLimit)
+	seen := make(map[string]struct{}, len(terms))
+	for _, term := range terms {
+		term = strings.TrimSpace(term)
+		if term == "" || utf8.RuneCountInString(term) < 2 {
+			continue
+		}
+		key := strings.ToLower(term)
+		if _, stop := contextQueryStopTerms[key]; stop {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, term)
+		if len(result) >= contextQueryFallbackLimit {
+			break
+		}
+	}
+	return result
+}
+
+func contextQueryTerms(query string) []string {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil
+	}
+	if segment.HasCJK(query) {
+		return strings.Fields(segment.TokenizeQuery(query))
+	}
+	return strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '_'
+	})
+}
+
+// contextCoreAtoms returns a small, authorized, recent projection when a query
+// has no relevant hits. It keeps automatic context useful for short prompts such
+// as "继续" without admitting unrelated or inaccessible memories.
+func (s *Server) contextCoreAtoms(ctx context.Context, agent authenticatedAgent, grants map[string]domain.Share) ([]domain.Atom, error) {
+	now := s.currentTime()
+	atoms, err := s.store.ListAtoms(ctx, store.AtomFilter{
+		ValidAt: &now,
+		Limit:   contextCoreCandidateLimit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]domain.Atom, 0, contextCoreLimit)
+	for _, atom := range atoms {
+		if !canReadAtom(atom, agent.ID, agent.NamespaceID, grants) {
+			continue
+		}
+		result = append(result, atom)
+		if len(result) >= contextCoreLimit {
+			break
+		}
+	}
+	return result, nil
 }
 
 // handleToolError redacts tool output and commits one trust=tool note atom

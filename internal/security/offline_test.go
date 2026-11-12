@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -8,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"memory-core/internal/domain"
 )
 
 // TestOfflineLocalFlow sets dead proxies and proves the loopback admission,
@@ -21,7 +24,7 @@ func TestOfflineLocalFlow(t *testing.T) {
 	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
 	t.Setenv("no_proxy", "127.0.0.1,localhost")
 
-	_, ts := newSecurityServer(t)
+	st, ts := newSecurityServer(t)
 
 	var proxied atomic.Int32
 	transport := &http.Transport{
@@ -55,10 +58,36 @@ func TestOfflineLocalFlow(t *testing.T) {
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatalf("decode atom create: %v", err)
 	}
-	if !created.Created || created.SourceEventID == "" || len(created.Atoms) == 0 {
+	if !created.Created || created.SourceEventID == "" || len(created.Atoms) != 0 {
 		t.Fatalf("atom create response = %s", body)
 	}
-	atomID := created.Atoms[0].ID
+	content := "Alice prefers the cobalt lantern for offline work"
+	stored, err := st.InsertAtom(context.Background(), domain.Atom{
+		ID:          "offline-atom",
+		RootID:      "offline-atom",
+		Version:     1,
+		NamespaceID: securityNamespaceID,
+		OwnerAgent:  securityAgentID,
+		Visibility:  domain.VisibilityNamespace,
+		Kind:        domain.KindPreference,
+		Text:        content,
+		Claim: domain.Claim{
+			Subject:   domain.EntityRef{Name: "Alice"},
+			Predicate: "prefers",
+			Object:    domain.ClaimObject{Literal: "cobalt lantern", LiteralType: domain.LiteralText},
+			Polarity:  domain.PolarityPositive,
+		},
+		Evidence:   domain.Evidence{SourceEventID: created.SourceEventID, Span: content},
+		Trust:      domain.TrustUser,
+		Confidence: 0.8,
+		Importance: 0.5,
+		Status:     domain.StatusActive,
+		RecordedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("insert offline atom: %v", err)
+	}
+	atomID := stored.ID
 
 	status, body = securityRequest(t, client, http.MethodPost, ts.URL+"/v1/search", securityToken, map[string]any{
 		"query": "cobalt",

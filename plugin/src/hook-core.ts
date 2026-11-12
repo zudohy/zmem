@@ -1,8 +1,4 @@
-import {
-  MemoryPluginError,
-  createMemoryClient,
-  memoryHome,
-} from "./runtime";
+import { createMemoryClient, memoryHome } from "./runtime";
 import {
   COMPACTING_QUERY,
   CONTEXT_MARKER,
@@ -50,10 +46,11 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
   }
 
   function noteFailure(error: unknown): void {
-    if (
-      error instanceof MemoryPluginError &&
-      (error.code === "http_error" || error.code === "invalid_response")
-    ) {
+    const code =
+      error instanceof Error && error.name === "MemoryPluginError"
+        ? (error as Error & { code?: string }).code
+        : undefined;
+    if (code === "http_error" || code === "invalid_response") {
       return;
     }
     trySpawnDaemon();
@@ -78,7 +75,10 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
 
     try {
       const result = await Promise.race([
-        client.context({ query: shaped }, { signal: controller.signal }),
+        client.context(
+          { query: shaped, fallback_core: true },
+          { signal: controller.signal },
+        ),
         timeout,
       ]);
       if (timedOut) {
@@ -121,6 +121,7 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
               type: "message",
               idempotency_key: key,
               metadata,
+              extract: true,
             });
             const event =
               isRecord(result) && isRecord(result.event) ? result.event : undefined;

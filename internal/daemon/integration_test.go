@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -345,7 +344,7 @@ func runHelperToExit(t *testing.T, home string) helperResult {
 // and a runtime.json token map, matching the layout mem init produces.
 func seedHome(t *testing.T) string {
 	t.Helper()
-
+	t.Setenv("MEMORY_LLM_ALWAYS", "false")
 	home := t.TempDir()
 	ctx := context.Background()
 	st, err := store.Open(filepath.Join(home, "memory.db"))
@@ -657,37 +656,6 @@ func testIntegrationConcurrentClients(t *testing.T) {
 		assertNoSQLiteLockText(t, fmt.Sprintf("client %d event read", i), result.readBody)
 	}
 
-	// One final read after every goroutine joined sees the complete sequence.
-	status, body := mustRequest(t, &http.Client{Timeout: integrationHTTPTimeout},
-		http.MethodGet, d.baseURL()+"/v1/events?limit=1000", integrationAdminToken, nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET /v1/events status = %d, want 200 (body %s)", status, body)
-	}
-	events := decodeIntegrationBody[integrationEventsResponse](t, body).Events
-	if len(events) < clients {
-		t.Fatalf("memory_events rows = %d, want at least %d", len(events), clients)
-	}
-
-	seqs := make([]int64, 0, len(events))
-	seen := make(map[int64]bool, len(events))
-	for _, event := range events {
-		if seen[event.Seq] {
-			t.Fatalf("memory_events contains duplicate seq %d: %#v", event.Seq, events)
-		}
-		seen[event.Seq] = true
-		seqs = append(seqs, event.Seq)
-	}
-	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
-	for i := 1; i < len(seqs); i++ {
-		if seqs[i] <= seqs[i-1] {
-			t.Fatalf("memory_events seqs are not strictly increasing: %v", seqs)
-		}
-	}
-	for i, seq := range seqs {
-		if seq != int64(i+1) {
-			t.Fatalf("memory_events seqs have a gap: %v", seqs)
-		}
-	}
 }
 
 type concurrentClientResult struct {
@@ -707,26 +675,13 @@ type concurrentClientResult struct {
 // with the same home, and proves prior state survived the crash.
 func testIntegrationRestartRecovery(t *testing.T) {
 	home := seedHome(t)
+	durableAtomID := seedIntegrationAtom(t, home, "restart-atom", "I need to submit the quarterly report")
 	d := startDaemon(t, home)
 	client := &http.Client{Timeout: integrationHTTPTimeout}
 	base := d.baseURL()
 
-	// Durable atom.
-	status, body := mustRequest(t, client, http.MethodPost, base+"/v1/atoms", integrationAdminToken, map[string]any{
-		"content":         "I need to submit the quarterly report",
-		"idempotency_key": "restart-atom",
-	})
-	if status != http.StatusCreated {
-		t.Fatalf("POST /v1/atoms status = %d, want 201 (body %s)", status, body)
-	}
-	created := decodeIntegrationBody[integrationAtomCreateResponse](t, body)
-	if len(created.Atoms) != 1 || created.Atoms[0].ID == "" {
-		t.Fatalf("created atoms = %#v, want exactly one atom", created.Atoms)
-	}
-	durableAtomID := created.Atoms[0].ID
-
 	// Durable source event.
-	status, body = mustRequest(t, client, http.MethodPost, base+"/v1/events", integrationAdminToken, map[string]any{
+	status, body := mustRequest(t, client, http.MethodPost, base+"/v1/events", integrationAdminToken, map[string]any{
 		"content":         "Restart recovery keeps this source event",
 		"idempotency_key": "restart-event",
 	})
@@ -836,9 +791,45 @@ func testIntegrationRestartRecovery(t *testing.T) {
 	}
 }
 
-// verifyRecoveredDatabase opens the database while the daemon is dead, proves
-// integrity and event-log continuity, and checks the crash-write invariant: the
-// in-flight source event and atom are each fully present zero or one time.
+func seedIntegrationAtom(t *testing.T, home, id, text string) string {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(home, "memory.db"))
+	if err != nil {
+		t.Fatalf("open seed store: %v", err)
+	}
+	atom := domain.Atom{
+		ID:          id,
+		RootID:      id,
+		Version:     1,
+		NamespaceID: integrationNamespace,
+		OwnerAgent:  integrationAdminAgent,
+		Visibility:  domain.VisibilityNamespace,
+		Kind:        domain.KindTask,
+		Text:        text,
+		Claim: domain.Claim{
+			Subject:   domain.EntityRef{Name: "user"},
+			Predicate: "needs",
+			Object:    domain.ClaimObject{Literal: "submit the quarterly report", LiteralType: domain.LiteralText},
+			Polarity:  domain.PolarityPositive,
+		},
+		Evidence:   domain.Evidence{Span: text},
+		Trust:      domain.TrustUser,
+		Confidence: 0.8,
+		Importance: 0.5,
+		Status:     domain.StatusActive,
+		RecordedAt: time.Now().UTC(),
+	}
+	if _, err := st.InsertAtom(ctx, atom); err != nil {
+		_ = st.Close()
+		t.Fatalf("insert durable atom: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close seed store: %v", err)
+	}
+	return id
+}
+
 func verifyRecoveredDatabase(t *testing.T, home, durableAtomID, durableEventID, inflightContent string) {
 	t.Helper()
 

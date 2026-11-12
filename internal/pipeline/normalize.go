@@ -403,7 +403,7 @@ func resolvableObject(object domain.ClaimObject) bool {
 	}
 
 	value := strings.TrimSpace(object.Literal)
-	if value == "" || numericLiteralRE.MatchString(value) {
+	if value == "" || isNumericLiteral(value) {
 		return false
 	}
 	if isoDateObjectRE.MatchString(value) || chineseDateObjectRE.MatchString(value) || isRelativeDateWord(value) {

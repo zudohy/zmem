@@ -79,7 +79,7 @@ memory-core/
 - Real SQLite files live under `t.TempDir()`; HTTP tests use `httptest.NewServer(server.Handler())`; process-boundary tests re-exec the test binary with `-test.run=...` and an env gate.
 - Error style: package-prefixed sentinels (`store:`, `daemon:`, ...), `fmt.Errorf("<pkg>: <op>: %w", ...)`, `errors.Is/As`, and sanitized CLI JSON errors. Usage exits 2; runtime failures exit 1.
 - Docs commands are executable only inside ` ```powershell verify ` blocks. `scripts/verify-docs.ps1` runs README + `docs/*.md` in a temp home and requires 16 named CLI commands.
-- Plugin: exact `@opencode-ai/plugin` 1.19.5; V1 default export at `plugin/src/index.ts`, V2 `./server` at `server.ts`; hooks must be registered before `tool.transform`; every hook fails open; context budget is 50 ms; `runtime.json` is re-read per call.
+- Plugin: exact `@opencode-ai/plugin` 1.19.5; V1 default export at `plugin/src/index.ts`, V2 `./server` at `server.ts`; hooks must be registered before `tool.transform`; every hook fails open; context budget is 120 ms; `runtime.json` is re-read per call.
 - Dependency changes must update `go.mod`, `go.sum`, and `deps.allow` in the same reviewed change. `deps.allow` is LF-only, trailing newline, exact `go list -m all` graph; checkers never regenerate it.
 
 ## ANTI-PATTERNS (THIS PROJECT)

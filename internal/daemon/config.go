@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"memory-core/internal/llm"
+	"memory-core/internal/segment"
 	"memory-core/internal/store"
 )
 
@@ -215,6 +217,7 @@ type Server struct {
 	mu sync.RWMutex
 
 	store *store.Store
+	llm   *llm.Extractor
 
 	addr           string
 	tlsConfig      *tls.Config
@@ -225,6 +228,10 @@ type Server struct {
 
 	writer       *WriterQueue
 	writerCancel context.CancelFunc
+
+	extractQueue  chan extractionJob
+	extractCancel context.CancelFunc
+	extractWG     sync.WaitGroup
 }
 
 // New validates the configuration and constructs a server around st. It
@@ -232,6 +239,11 @@ type Server struct {
 func New(st *store.Store, cfg Config) (*Server, error) {
 	if st == nil {
 		return nil, errors.New("daemon: store is required")
+	}
+	segment.Warm()
+	llmExtractor, err := llm.FromEnvironmentOrOpenCode()
+	if err != nil {
+		return nil, err
 	}
 
 	var runtime RuntimeConfig
@@ -298,9 +310,11 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 	})
 	writerCtx, writerCancel := context.WithCancel(context.Background())
 	writer.Run(writerCtx)
+	extractCtx, extractCancel := context.WithCancel(context.Background())
 
-	return &Server{
+	server := &Server{
 		store:          st,
+		llm:            llmExtractor,
 		addr:           addr,
 		tlsConfig:      tlsConfig,
 		configured:     tokens,
@@ -309,7 +323,11 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		now:            time.Now,
 		writer:         writer,
 		writerCancel:   writerCancel,
-	}, nil
+		extractQueue:   make(chan extractionJob, extractionQueueSize),
+		extractCancel:  extractCancel,
+	}
+	server.startExtractionWorker(extractCtx)
+	return server, nil
 }
 
 // Addr returns the validated listener address.

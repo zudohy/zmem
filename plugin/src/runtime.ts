@@ -31,7 +31,7 @@ export interface MemorySuccess<T = unknown> {
 
 export type ToolEnvelope<T = unknown> = MemorySuccess<T> | MemoryFailure;
 
-export class MemoryPluginError extends Error {
+class MemoryPluginError extends Error {
   readonly code: FailureCode;
   readonly status?: number;
   readonly daemonCode?: string;
@@ -80,12 +80,14 @@ export interface EventInput {
   type?: string;
   idempotency_key?: string;
   metadata?: Record<string, string>;
+  extract?: boolean;
 }
 
 export interface ContextInput {
   query: string;
   token_budget?: number;
   limit?: number;
+  fallback_core?: boolean;
 }
 
 export interface ContextResult {

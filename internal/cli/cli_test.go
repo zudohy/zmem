@@ -141,13 +141,10 @@ func TestCLI(t *testing.T) {
 		t.Fatalf("add exit = %d, stderr = %s", addRun.code, addRun.stderr)
 	}
 	addDoc := decodeAs[addResponse](t, addRun.stdout)
-	if len(addDoc.Atoms) != 1 {
-		t.Fatalf("add atoms = %#v", addDoc.Atoms)
+	if len(addDoc.Atoms) != 0 || addDoc.SourceEventID == "" {
+		t.Fatalf("direct add without LLM = %#v, want 0 atoms and a source event", addDoc)
 	}
-	atomID := addDoc.Atoms[0].ID
-	if atomID == "" || addDoc.SourceEventID == "" {
-		t.Fatalf("add document = %#v", addDoc)
-	}
+	atomID := seedDirectAtom(t, filepath.Join(home, databaseName), "atom-cli-1", "Alice prefers dark mode.", addDoc.SourceEventID)
 
 	// search
 	searchRun := runCLI("--json", "--home", home, "search", "dark", "--limit", "5")
@@ -250,17 +247,12 @@ func TestCLI(t *testing.T) {
 		t.Fatalf("imported atom status = %q, want active", got.Atom.Status)
 	}
 
-	// reextract dry run
 	reextractRun := runCLI("--home", home, "--json", "reextract", "--source", addDoc.SourceEventID)
-	if reextractRun.code != 0 {
-		t.Fatalf("reextract exit = %d, stderr = %s", reextractRun.code, reextractRun.stderr)
+	if reextractRun.code == 0 {
+		t.Fatalf("reextract succeeded without an LLM: %s", reextractRun.stdout)
 	}
-	reextractDoc := decodeAs[reextractResponse](t, reextractRun.stdout)
-	if reextractDoc.Apply || reextractDoc.SourceEventID != addDoc.SourceEventID {
-		t.Fatalf("reextract document = %#v", reextractDoc)
-	}
-	if !containsString(reextractDoc.Unchanged, atomID) {
-		t.Fatalf("reextract unchanged = %#v, want %s", reextractDoc.Unchanged, atomID)
+	if reextractErr := decodeAs[errorEnvelope](t, reextractRun.stderr); reextractErr.Error.Code != "reextract_unavailable" {
+		t.Fatalf("reextract error = %#v", reextractErr.Error)
 	}
 
 	// prune soft-expires a due atom but keeps every event
@@ -388,23 +380,8 @@ func TestCLIAddVisibility(t *testing.T) {
 			t.Fatalf("private add exit = %d, stderr = %s", privateRun.code, privateRun.stderr)
 		}
 		privateDoc := decodeAs[addResponse](t, privateRun.stdout)
-		if len(privateDoc.Atoms) != 1 || privateDoc.Atoms[0].Visibility != string(domain.VisibilityPrivate) {
-			t.Fatalf("private add atoms = %#v", privateDoc.Atoms)
-		}
-
-		st, err := store.Open(filepath.Join(home, databaseName))
-		if err != nil {
-			t.Fatalf("store.Open: %v", err)
-		}
-		atom, err := st.GetAtom(context.Background(), privateDoc.Atoms[0].ID)
-		if err != nil {
-			t.Fatalf("GetAtom private: %v", err)
-		}
-		if atom.Visibility != domain.VisibilityPrivate {
-			t.Fatalf("stored private visibility = %q, want private", atom.Visibility)
-		}
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
+		if len(privateDoc.Atoms) != 0 || privateDoc.SourceEventID == "" {
+			t.Fatalf("private direct add = %#v, want 0 atoms and a source event", privateDoc)
 		}
 
 		defaultRun := runCLI("--home", home, "--json", "add", "Alice prefers default notes.")
@@ -412,8 +389,8 @@ func TestCLIAddVisibility(t *testing.T) {
 			t.Fatalf("default add exit = %d, stderr = %s", defaultRun.code, defaultRun.stderr)
 		}
 		defaultDoc := decodeAs[addResponse](t, defaultRun.stdout)
-		if len(defaultDoc.Atoms) != 1 || defaultDoc.Atoms[0].Visibility != string(domain.VisibilityNamespace) {
-			t.Fatalf("default add atoms = %#v", defaultDoc.Atoms)
+		if len(defaultDoc.Atoms) != 0 || defaultDoc.SourceEventID == "" {
+			t.Fatalf("default direct add = %#v, want 0 atoms and a source event", defaultDoc)
 		}
 
 		invalidRun := runCLI("--home", home, "--json", "add",
@@ -674,6 +651,45 @@ func atomIDsOf(atoms []domain.Atom) []string {
 		ids = append(ids, atom.ID)
 	}
 	return ids
+}
+
+func seedDirectAtom(t *testing.T, dbPath, id, text, sourceEventID string) string {
+	t.Helper()
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	now := time.Now().UTC()
+	atom := domain.Atom{
+		ID:          id,
+		RootID:      id,
+		Version:     1,
+		NamespaceID: defaultNamespace,
+		OwnerAgent:  defaultAgent,
+		Visibility:  domain.VisibilityNamespace,
+		Kind:        domain.KindPreference,
+		Text:        text,
+		Claim: domain.Claim{
+			Subject:   domain.EntityRef{Name: "Alice"},
+			Predicate: "prefers",
+			Object:    domain.ClaimObject{Literal: "dark mode", LiteralType: domain.LiteralText},
+			Polarity:  domain.PolarityPositive,
+		},
+		Evidence:   domain.Evidence{SourceEventID: sourceEventID, Span: text},
+		Trust:      domain.TrustUser,
+		Confidence: 0.8,
+		Importance: 0.5,
+		Status:     domain.StatusActive,
+		RecordedAt: now,
+	}
+	if _, err := st.InsertAtom(context.Background(), atom); err != nil {
+		_ = st.Close()
+		t.Fatalf("InsertAtom: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("store.Close: %v", err)
+	}
+	return id
 }
 
 func insertExpiredTestAtom(t *testing.T, dbPath string) string {

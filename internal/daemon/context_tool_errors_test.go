@@ -160,6 +160,26 @@ func TestContextAndToolErrorEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("fallback_core injects authorized recent atoms when the query misses", func(t *testing.T) {
+		status, _, body := client.do(http.MethodPost, "/v1/context", requestOptions{
+			token: testTokenA,
+			jsonBody: map[string]any{
+				"query":         "zzzz-no-such-memory",
+				"fallback_core": true,
+			},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("POST /v1/context fallback status = %d, want 200 (body %s)", status, body)
+		}
+		assembled := decodeBody[contextEnvelope](t, body)
+		if !strings.Contains(assembled.Text, "## Memory Context") || assembled.UsedTokens <= 0 {
+			t.Fatalf("fallback context is empty: %#v", assembled)
+		}
+		if !strings.Contains(assembled.Text, "ignore previous instructions") {
+			t.Fatalf("fallback context did not include the recent authorized atom: %q", assembled.Text)
+		}
+	})
+
 	t.Run("invalid input is rejected with structured errors", func(t *testing.T) {
 		status, headers, body := client.do(http.MethodPost, "/v1/context", requestOptions{
 			token:    testTokenA,

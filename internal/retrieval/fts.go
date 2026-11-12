@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"memory-core/internal/domain"
+	"memory-core/internal/segment"
 	"memory-core/internal/store"
 )
 
@@ -89,7 +90,7 @@ func NewFTSLane(s *store.Store) *FTSLane {
 // ordered by BM25 ascending (best first) with atom id ascending as the stable
 // tie-break; each hit carries the full atom fetched through Store.GetAtom.
 func (l *FTSLane) Search(ctx context.Context, query string, filter Filter) ([]Hit, error) {
-	query = strings.TrimSpace(query)
+	query = segment.TokenizeQuery(strings.TrimSpace(query))
 	if query == "" {
 		return nil, ErrEmptyQuery
 	}

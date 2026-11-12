@@ -508,6 +508,7 @@ describe("V2 runtime hooks", () => {
     expect(calls.events).toHaveLength(1);
     expect(calls.events[0]!.content).toBe("what did we decide about the cache?");
     expect(calls.events[0]!.idempotency_key).toBe("opencode:ses_v2:msg_v2");
+    expect(calls.events[0]!.extract).toBe(true);
     expect(calls.events[0]!.metadata).toMatchObject({
       source: "opencode",
       session_id: "ses_v2",
@@ -532,6 +533,7 @@ describe("V2 runtime hooks", () => {
 
     expect(calls.contexts).toHaveLength(1);
     expect(calls.contexts[0]!.query).toContain("cache");
+    expect(calls.contexts[0]!.fallback_core).toBe(true);
     expect(firstSystem).toHaveLength(2);
     expect(firstSystem[1]).toEqual({ type: "text", text: FENCED_CONTEXT });
     expect(String((firstSystem[1] as { text: string }).text)).toContain(

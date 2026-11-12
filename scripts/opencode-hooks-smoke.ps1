@@ -8,7 +8,7 @@
     registers the six tools and automatically captures prompts and injects
     memory context. Scenarios: automatic capture without a memory tool call,
     one fenced context block on a second turn, daemon-down fail-open under
-    50 ms, and a real tool error stored as trust=tool and fenced in context.
+    120 ms, and a real tool error stored as trust=tool and fenced in context.
 
     The user's real OpenCode config and project are only read, never written.
 
@@ -390,7 +390,7 @@ try {
     $injected = @($secondTrace | Where-Object { $_.kind -eq 'context' -and $_.injected -eq $true })
     $injected | ForEach-Object { Write-Output ("trace context key={0} injected={1} elapsed_ms={2} text_length={3}" -f $_.key, $_.injected, $_.elapsed_ms, $_.text_length) }
     if ($injected.Count -ne 1) { throw "expected exactly one injected context event, got $($injected.Count)" }
-    if ([int]$injected[0].elapsed_ms -ge 50) { throw 'context injection exceeded the 50 ms budget' }
+    if ([int]$injected[0].elapsed_ms -ge 120) { throw 'context injection exceeded the 120 ms budget' }
 
     $traceBefore = @(Get-Content -LiteralPath $tracePath).Count
     & $memExe --home $memoryHome --json daemon stop 2>&1 | Out-Null
@@ -404,7 +404,7 @@ try {
     if ($downContext.Count -lt 1) { throw 'daemon-down run did not exercise the context hook' }
     if ($downInjected.Count -ne 0) { throw 'daemon-down run injected memory context' }
     $downMax = [int](($downContext | Measure-Object -Property elapsed_ms -Maximum).Maximum)
-    if ($downMax -ge 50) { throw "daemon-down context hook took $downMax ms" }
+    if ($downMax -ge 120) { throw "daemon-down context hook took $downMax ms" }
 
     & $memExe --home $memoryHome --json daemon start 2>&1 | Out-Null
     $daemonStarted = $true

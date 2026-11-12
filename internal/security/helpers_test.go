@@ -79,6 +79,7 @@ func securityTokenHash(token string) string {
 func newSecurityServer(t *testing.T) (*store.Store, *httptest.Server) {
 	t.Helper()
 
+	t.Setenv("MEMORY_LLM_ALWAYS", "false")
 	st := openSecurityStore(t)
 	seedSecurityTenants(t, st)
 

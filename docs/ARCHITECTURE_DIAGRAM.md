@@ -1,5 +1,9 @@
 # memory-core architecture design
 
+> Historical V1 view. Current architecture and runtime flows are documented in
+> [`ARCHITECTURE_CURRENT.md`](ARCHITECTURE_CURRENT.md). This file still mentions
+> the removed rule atomizer, reextract, and the old 50 ms plugin budget.
+
 This document is the implementation-oriented architecture view of the
 `memory-core` v1 delivered at commit `471cfe3`. It complements
 `../ARCHITECTURE.md` with runtime topology, component boundaries, write/read

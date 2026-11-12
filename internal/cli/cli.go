@@ -65,7 +65,7 @@ Home layout:
 
 Commands:
   init                                    Create the home, default namespace, and main agent
-  add <text|-> [--visibility private|namespace|global]
+  add <text|-> [--visibility private|namespace|global] [--llm]
                                          Add a memory (reads stdin for -)
   search <query> [--limit N]              Search memory
   get <id>                               Read one atom
@@ -82,6 +82,7 @@ Commands:
   daemon start [--addr H:P] [--tls-cert F --tls-key F]
   daemon stop|status                     Manage the daemon
   mcp --stdio                            Run the MCP JSON-RPC bridge over stdio
+  ui [--addr H:P]                         Serve the read-only Memory Inspector (default 127.0.0.1:7718)
 
 Loopback binds use plain HTTP by default. A non-loopback --addr requires
 --tls-cert and --tls-key. runtime.json publishes the resulting client URL.
@@ -136,6 +137,7 @@ var commands = map[string]commandFunc{
 	"prune":     cmdPrune,
 	"daemon":    cmdDaemon,
 	"mcp":       cmdMCP,
+	"ui":        cmdUI,
 	"__serve":   cmdServe,
 }
 

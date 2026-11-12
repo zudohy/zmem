@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
-import {
-  MemoryPluginError,
-  type ContextInput,
-  type ContextResult,
-  type EventInput,
-  type RequestOptions,
-  type ToolErrorInput,
+import type {
+  ContextInput,
+  ContextResult,
+  EventInput,
+  RequestOptions,
+  ToolErrorInput,
 } from "./runtime";
 
 export const CONTEXT_MARKER = "## Memory Context";
-export const CONTEXT_BUDGET_MS = 50;
+export const CONTEXT_BUDGET_MS = 120;
 export const COMPACTING_QUERY = "session state decisions learnings";
 export const MAX_TOOL_ERROR_CHARS = 8_000;
 
@@ -149,7 +148,9 @@ export function defaultSpawn(command: string[]): unknown {
 }
 
 export function errorCode(error: unknown): string | undefined {
-  if (error instanceof MemoryPluginError) return error.code;
+  if (error instanceof Error && error.name === "MemoryPluginError") {
+    return (error as Error & { code?: string }).code ?? "error";
+  }
   return error instanceof Error ? "error" : undefined;
 }
 

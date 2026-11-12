@@ -174,8 +174,8 @@ func TestFTSTokenizer(t *testing.T) {
 		want string
 	}{
 		{"latin lowercase and punctuation", "Hello, WORLD! v1.61.1", "hello world v1 61 1"},
-		{"cjk bigrams", "记忆系统", "记忆 忆系 系统"},
-		{"mixed runs", "Go记忆系统2", "go 记忆 忆系 系统 2"},
+		{"cjk words", "记忆系统", "记忆 系统 记忆系统"},
+		{"mixed runs", "Go记忆系统2", "go 记忆 系统 记忆系统 2"},
 		{"single cjk rune", "记", "记"},
 		{"separators only", " -- ...  \t\n ", ""},
 		{"cjk across punctuation", "记忆，系统", "记忆 系统"},
@@ -205,15 +205,13 @@ func TestFTSTokenizer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert Chinese atom: %v", err)
 	}
-	for _, query := range []string{"记忆", "忆系", "系统"} {
+	for _, query := range []string{"记忆", "系统", "记忆系统"} {
 		if ids := ftsMatch(t, s, query); !slices.Equal(ids, []string{inserted.ID}) {
 			t.Errorf("MATCH %q returned %v, want [%s]", query, ids, inserted.ID)
 		}
 	}
-	// Bigrams are the indexed unit: the unsegmented four-character run is not
-	// present as a single token.
-	if ids := ftsMatch(t, s, "记忆系统"); len(ids) != 0 {
-		t.Errorf("MATCH 记忆系统 returned %v, want none (index stores bigrams)", ids)
+	if ids := ftsMatch(t, s, "记忆系统"); !slices.Equal(ids, []string{inserted.ID}) {
+		t.Errorf("MATCH 记忆系统 returned %v, want [%s]", ids, inserted.ID)
 	}
 	if got, want := ftsTokenStream(t, s, inserted.ID), tokenize("用户喜欢记忆系统"); got != want {
 		t.Errorf("Chinese text_tokens = %q, want %q", got, want)

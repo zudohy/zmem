@@ -13,7 +13,6 @@ import (
 	"memory-core/internal/config"
 	"memory-core/internal/domain"
 	"memory-core/internal/export"
-	"memory-core/internal/lifecycle"
 	"memory-core/internal/pipeline"
 	"memory-core/internal/retrieval"
 	"memory-core/internal/store"
@@ -22,7 +21,7 @@ import (
 // cmdAdd ingests text through the full write pipeline. With a healthy daemon it
 // uses POST /v1/atoms; otherwise it opens the store directly.
 func cmdAdd(a *app, args []string) error {
-	positionals, values, _, err := parseCommandArgs(args, map[string]bool{"visibility": true}, nil)
+	positionals, values, bools, err := parseCommandArgs(args, map[string]bool{"visibility": true}, map[string]bool{"llm": true})
 	if err != nil {
 		return err
 	}
@@ -64,10 +63,15 @@ func cmdAdd(a *app, args []string) error {
 			Content    string `json:"content"`
 			Type       string `json:"type"`
 			Visibility string `json:"visibility"`
-		}{Content: content, Type: string(domain.SourceMessage), Visibility: string(visibility)}, &response); err != nil {
+			UseLLM     bool   `json:"use_llm"`
+		}{Content: content, Type: string(domain.SourceMessage), Visibility: string(visibility), UseLLM: bools["llm"]}, &response); err != nil {
 			return err
 		}
 		return a.respond(response, func(w io.Writer) { printAddResult(w, response) })
+	}
+
+	if bools["llm"] {
+		return failf("daemon_required", "--llm requires a running daemon")
 	}
 
 	ctx := context.Background()
@@ -81,42 +85,12 @@ func cmdAdd(a *app, args []string) error {
 	if err != nil {
 		return admissionFailure(err)
 	}
-	policies, err := pipeline.LoadPredicatePolicies(ctx, mode.store)
-	if err != nil {
-		return err
-	}
-	normalizer := &pipeline.Normalizer{Policies: policies}
-	report := (&pipeline.Validator{}).Validate(event, normalizer.NormalizeAll(pipeline.NewAtomizer().AtomizeSource(event)))
-	committer := pipeline.NewCommitter(mode.store)
-	committer.Visibility = visibility
-	atoms := make([]domain.Atom, 0, len(report.Accepted))
-	for _, candidate := range report.Accepted {
-		atom, buildErr := committer.BuildAtom(event, candidate)
-		if buildErr != nil {
-			return buildErr
-		}
-		atoms = append(atoms, atom)
-	}
-	results, err := mode.store.CommitAtomBatch(ctx, atoms, nil, defaultAgent)
-	if err != nil {
-		return err
-	}
-
 	response := addResponse{
 		SourceEventID: event.ID,
 		Event:         eventJSONOf(event),
 		Created:       created,
-		Atoms:         make([]atomSummaryJSON, 0, len(results)),
-		Rejected:      len(report.Rejected),
-	}
-	for _, result := range results {
-		response.Atoms = append(response.Atoms, atomSummaryJSON{
-			ID:         result.Atom.ID,
-			Text:       result.Atom.Text,
-			Status:     string(result.Atom.Status),
-			Kind:       string(result.Atom.Kind),
-			Visibility: string(result.Atom.Visibility),
-		})
+		Atoms:         []atomSummaryJSON{},
+		Rejected:      0,
 	}
 	return a.respond(response, func(w io.Writer) { printAddResult(w, response) })
 }
@@ -504,92 +478,14 @@ func cmdImport(a *app, args []string) error {
 	})
 }
 
-// cmdReextract diffs or applies extraction for one source event. It is a dry
-// run unless --apply is present.
+// cmdReextract is retained as an explicit unsupported surface in V2.
 func cmdReextract(a *app, args []string) error {
-	positionals, values, bools, err := parseCommandArgs(args,
-		map[string]bool{"source": true},
-		map[string]bool{"apply": true})
-	if err != nil {
-		return err
+	if len(args) > 0 {
+		// Keep the command discoverable, but never fall back to V1 rules.
 	}
-	if len(positionals) != 0 {
-		return usagef("reextract takes no positional arguments")
-	}
-	sourceID := strings.TrimSpace(values["source"])
-	if sourceID == "" {
-		return usagef("reextract requires --source <source-event-id>")
-	}
-	apply := bools["apply"]
-
-	mode, err := a.openData()
-	if err != nil {
-		return err
-	}
-	defer mode.Close()
-
-	if mode.http != nil {
-		var response reextractResponse
-		if err := mode.http.doJSON("POST", "/v1/reextract", struct {
-			SourceEventID string `json:"source_event_id"`
-			Apply         bool   `json:"apply"`
-		}{SourceEventID: sourceID, Apply: apply}, &response); err != nil {
-			return err
-		}
-		return a.respond(response, func(w io.Writer) { printReextractResult(w, response) })
-	}
-
-	ctx := context.Background()
-	source, err := mode.store.GetSourceEvent(ctx, sourceID)
-	if err != nil {
-		return dataFailure(err)
-	}
-	if source.NamespaceID != defaultNamespace {
-		return failf("not_found", "source event not found")
-	}
-	lc, err := lifecycle.New(mode.store)
-	if err != nil {
-		return err
-	}
-
-	response := reextractResponse{
-		SourceEventID: sourceID,
-		Apply:         apply,
-		Added:         make([]string, 0),
-		Removed:       make([]string, 0),
-		Unchanged:     make([]string, 0),
-		Pending:       make([]pendingCandidateJSON, 0),
-	}
-	if apply {
-		result, err := lc.Apply(ctx, sourceID, defaultAgent)
-		if err != nil {
-			return err
-		}
-		response.Added = append(response.Added, result.AddedAtomIDs...)
-		response.Removed = append(response.Removed, result.RemovedAtomIDs...)
-		response.Unchanged = append(response.Unchanged, result.UnchangedAtomIDs...)
-	} else {
-		diff, err := lc.Diff(ctx, sourceID)
-		if err != nil {
-			return dataFailure(err)
-		}
-		for _, atom := range diff.Removed {
-			response.Removed = append(response.Removed, atom.ID)
-		}
-		for _, atom := range diff.Unchanged {
-			response.Unchanged = append(response.Unchanged, atom.ID)
-		}
-		for _, candidate := range diff.Added {
-			response.Pending = append(response.Pending, pendingCandidateJSON{
-				Text: candidate.Text,
-				Kind: string(candidate.Kind),
-			})
-		}
-	}
-	return a.respond(response, func(w io.Writer) { printReextractResult(w, response) })
+	return failf("reextract_unavailable", "V2 extraction requires LLM; reextract is not available")
 }
 
-// cmdDoctor verifies database integrity and reports atom/event counts.
 func cmdDoctor(a *app, args []string) error {
 	positionals, _, _, err := parseCommandArgs(args, nil, nil)
 	if err != nil {

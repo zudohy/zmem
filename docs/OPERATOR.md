@@ -634,3 +634,42 @@ account that runs the daemon and the host.
   become atoms.
 - v1 has no encryption at rest and no cloud sync. Use BitLocker, FileVault, or
   LUKS for the volume that holds the home.
+
+## 15. Optional LLM extraction
+
+The daemon can use an OpenAI-compatible chat endpoint for Graphiti-style
+entity, edge, and atom extraction. If `MEMORY_LLM_BASE_URL`,
+`MEMORY_LLM_API_KEY`, and `MEMORY_LLM_MODEL` are absent, it reads the active
+OpenCode `opencode.json` model and provider options automatically. No separate
+memory key is needed.
+
+```powershell
+$env:MEMORY_LLM_BASE_URL = 'https://your-endpoint.example/v1'
+$env:MEMORY_LLM_API_KEY = '...'
+$env:MEMORY_LLM_MODEL = 'your-model'
+# Optional: auto-detected config defaults to true; set false to only use --llm.
+$env:MEMORY_LLM_ALWAYS = 'false'
+mem daemon start
+```
+
+With auto-detected OpenCode config, `MEMORY_LLM_ALWAYS` defaults to `true`, so
+normal plugin and CLI writes use the LLM. Set it to `false` to keep rule-based
+writes unless `--llm` is passed.
+
+Then request LLM extraction explicitly:
+
+```powershell
+mem add "memory-core uses SQLite for local storage" --llm
+```
+
+The response and CLI shape are the same as a normal add. Extracted atoms keep
+their source evidence. Entity and relation rows are written to the graph
+tables; invalid evidence is rejected before commit.
+
+If `--llm` is used while LLM settings are absent, the daemon returns
+`llm_not_configured`. `--llm` requires a healthy daemon; direct SQLite mode
+does not call a model.
+
+The default rule-based extractor remains the fallback when LLM settings are
+absent. Chinese FTS segmentation uses the bundled gse dictionary and does not
+depend on the LLM endpoint.

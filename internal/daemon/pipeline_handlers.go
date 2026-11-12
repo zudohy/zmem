@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"memory-core/internal/domain"
-	"memory-core/internal/lifecycle"
 	"memory-core/internal/pipeline"
 	"memory-core/internal/store"
 )
@@ -32,6 +31,7 @@ type atomCreateRequest struct {
 	IdempotencyKey string            `json:"idempotency_key"`
 	Metadata       map[string]string `json:"metadata"`
 	Actor          string            `json:"actor"`
+	UseLLM         bool              `json:"use_llm"`
 }
 
 // atomCreateResponse mirrors the CLI add document: the immutable source event,
@@ -116,8 +116,12 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 		}
 	}
 
+	if req.UseLLM && s.llm == nil {
+		writeError(w, http.StatusBadRequest, "llm_not_configured", "LLM extraction is not configured")
+		return
+	}
 	admission := &pipeline.Admission{Store: s.store}
-	atomizer := pipeline.NewAtomizer()
+	useLLM := s.llm != nil && (req.UseLLM || s.llm.Always()) && (s.llm.Always() || req.UseLLM)
 
 	var (
 		event    domain.SourceEvent
@@ -138,27 +142,14 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 		if err != nil {
 			return err
 		}
-
-		policies, err := pipeline.LoadPredicatePolicies(ctx, s.store)
-		if err != nil {
-			return err
+		if !useLLM {
+			return nil
 		}
-		normalizer := &pipeline.Normalizer{Policies: policies}
-		validator := &pipeline.Validator{}
-		report := validator.Validate(event, normalizer.NormalizeAll(atomizer.AtomizeSource(event)))
-		rejected = len(report.Rejected)
-
-		committer := pipeline.NewCommitter(s.store)
-		committer.Visibility = visibility
-		atoms := make([]domain.Atom, 0, len(report.Accepted))
-		for _, candidate := range report.Accepted {
-			atom, buildErr := committer.BuildAtom(event, candidate)
-			if buildErr != nil {
-				return buildErr
-			}
-			atoms = append(atoms, atom)
+		extraction, extractErr := s.llm.Extract(ctx, event.Content)
+		if extractErr != nil {
+			return extractErr
 		}
-		results, err = s.store.CommitAtomBatch(ctx, atoms, nil, agent.ID)
+		results, rejected, err = s.commitLLM(ctx, event, agent, visibility, extraction)
 		return err
 	})
 	if err != nil {
@@ -189,94 +180,11 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 	})
 }
 
-// handleReextract diffs or applies one source event's extraction. Apply runs
-// inside one writer submission; a dry run is read-only.
+// handleReextract is retained as an explicit unsupported surface in V2.
 func (s *Server) handleReextract(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
-	var req reextractRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	if rejectSpoof(w, r, agent.ID, req.Actor) {
-		return
-	}
-	sourceID := strings.TrimSpace(req.SourceEventID)
-	if sourceID == "" {
-		writeError(w, http.StatusBadRequest, "invalid_request", "source_event_id is required")
-		return
-	}
-
-	// A source event belongs to exactly one namespace. Agents may only
-	// re-extract events inside their authenticated namespace.
-	source, err := s.store.GetSourceEvent(r.Context(), sourceID)
-	if err != nil {
-		writeReextractSourceError(w, err)
-		return
-	}
-	if source.NamespaceID != agent.NamespaceID {
-		writeError(w, http.StatusNotFound, "not_found", "source event not found")
-		return
-	}
-
-	response := reextractResponse{
-		SourceEventID: sourceID,
-		Apply:         req.Apply,
-		Added:         make([]string, 0),
-		Removed:       make([]string, 0),
-		Unchanged:     make([]string, 0),
-		Pending:       make([]pendingCandidateView, 0),
-	}
-
-	if req.Apply {
-		var result lifecycle.ReextractResult
-		err = s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
-			lc, newErr := lifecycle.New(s.store)
-			if newErr != nil {
-				return newErr
-			}
-			var applyErr error
-			result, applyErr = lc.Apply(ctx, sourceID, agent.ID)
-			return applyErr
-		})
-		if err != nil {
-			if writeWriterError(w, err) {
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "reextract_failed", "re-extraction could not be completed")
-			return
-		}
-		response.Added = append(response.Added, result.AddedAtomIDs...)
-		response.Removed = append(response.Removed, result.RemovedAtomIDs...)
-		response.Unchanged = append(response.Unchanged, result.UnchangedAtomIDs...)
-		writeJSON(w, http.StatusOK, response)
-		return
-	}
-
-	lc, err := lifecycle.New(s.store)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "reextract_failed", "re-extraction could not be completed")
-		return
-	}
-	diff, err := lc.Diff(r.Context(), sourceID)
-	if err != nil {
-		writeReextractSourceError(w, err)
-		return
-	}
-	for _, atom := range diff.Removed {
-		response.Removed = append(response.Removed, atom.ID)
-	}
-	for _, atom := range diff.Unchanged {
-		response.Unchanged = append(response.Unchanged, atom.ID)
-	}
-	for _, candidate := range diff.Added {
-		response.Pending = append(response.Pending, pendingCandidateView{
-			Text: candidate.Text,
-			Kind: string(candidate.Kind),
-		})
-	}
-	writeJSON(w, http.StatusOK, response)
+	writeError(w, http.StatusNotImplemented, "not_implemented", "V2 extraction requires LLM; reextract is not available")
 }
 
-// handlePrune applies the requested retention pass for the authenticated
 // agent's namespace. An empty body keeps the historical due-TTL behavior. It
 // never deletes atoms, source events, or memory events.
 func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {

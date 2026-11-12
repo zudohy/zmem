@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620">
+  <rect width="1000" height="620" fill="#ffffff"/>
+  <style>
+    text { font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif; fill: #253247; }
+    .title { font-size: 22px; font-weight: 700; }
+    .subtitle { font-size: 13px; fill: #667085; }
+    .axis { font-size: 12px; fill: #667085; }
+    .tick { font-size: 11px; fill: #667085; }
+    .legend { font-size: 12px; fill: #344054; }
+    .note { font-size: 12px; fill: #667085; }
+    .grid { stroke: #e4e7ec; stroke-width: 1; }
+    .axis-line { stroke: #98a2b3; stroke-width: 1.2; }
+  </style>
+
+  <text x="100" y="35" class="title">memory-core 记忆生命周期 / 遗忘曲线</text>
+  <text x="100" y="57" class="subtitle">当前实现：默认没有 TTL；时间本身不会删除 atom；decay 只影响排序</text>
+
+  <!-- grid -->
+  <g>
+    <line class="grid" x1="100" y1="510" x2="920" y2="510"/>
+    <line class="grid" x1="100" y1="402.5" x2="920" y2="402.5"/>
+    <line class="grid" x1="100" y1="295" x2="920" y2="295"/>
+    <line class="grid" x1="100" y1="187.5" x2="920" y2="187.5"/>
+    <line class="grid" x1="100" y1="80" x2="920" y2="80"/>
+  </g>
+
+  <!-- axes -->
+  <line class="axis-line" x1="100" y1="80" x2="100" y2="510"/>
+  <line class="axis-line" x1="100" y1="510" x2="920" y2="510"/>
+
+  <!-- y labels -->
+  <text x="86" y="514" class="tick" text-anchor="end">0%</text>
+  <text x="86" y="406.5" class="tick" text-anchor="end">25%</text>
+  <text x="86" y="299" class="tick" text-anchor="end">50%</text>
+  <text x="86" y="191.5" class="tick" text-anchor="end">75%</text>
+  <text x="86" y="84" class="tick" text-anchor="end">100%</text>
+  <text x="28" y="300" class="axis" transform="rotate(-90 28 300)" text-anchor="middle">可检索性 / 记忆存活</text>
+
+  <!-- x ticks -->
+  <text x="100" y="532" class="tick" text-anchor="middle">0</text>
+  <text x="236.7" y="532" class="tick" text-anchor="middle">30</text>
+  <text x="373.3" y="532" class="tick" text-anchor="middle">60</text>
+  <text x="510" y="532" class="tick" text-anchor="middle">90</text>
+  <text x="646.7" y="532" class="tick" text-anchor="middle">120</text>
+  <text x="783.3" y="532" class="tick" text-anchor="middle">150</text>
+  <text x="920" y="532" class="tick" text-anchor="middle">180</text>
+  <text x="510" y="556" class="axis" text-anchor="middle">时间（天）</text>
+
+  <!-- actual default: active forever -->
+  <path d="M100 80 L920 80" fill="none" stroke="#12b76a" stroke-width="3"/>
+  <text x="760" y="70" class="legend" fill="#027a48">默认：一直 active</text>
+
+  <!-- prune / TTL at day 90 -->
+  <path d="M100 80 L510 80 L510 510 L920 510" fill="none" stroke="#f04438" stroke-width="2.5" stroke-dasharray="8 5"/>
+  <text x="520" y="500" class="legend" fill="#b42318">第 90 天 prune / TTL -> expired</text>
+
+  <!-- decay ranking only, normalized to 100% -->
+  <path d="M100 80 L236.7 297.6 L373.3 377.6 L510 406.8 L646.7 418.9 L920 423.2"
+        fill="none" stroke="#7f56d9" stroke-width="2.5" stroke-dasharray="3 5"/>
+  <text x="660" y="407" class="legend" fill="#6941c6">若记录 access：排序衰减（非删除）</text>
+
+  <!-- related prompt markers -->
+  <g stroke="#98a2b3" stroke-width="1.2" stroke-dasharray="4 4">
+    <line x1="236.7" y1="80" x2="236.7" y2="510"/>
+    <line x1="373.3" y1="80" x2="373.3" y2="510"/>
+    <line x1="646.7" y1="80" x2="646.7" y2="510"/>
+  </g>
+  <g fill="#667085">
+    <circle cx="236.7" cy="80" r="4"/>
+    <circle cx="373.3" cy="80" r="4"/>
+    <circle cx="646.7" cy="80" r="4"/>
+  </g>
+  <text x="246.7" y="96" class="tick">相关提示</text>
+  <text x="383.3" y="96" class="tick">相关提示</text>
+  <text x="656.7" y="96" class="tick">相关提示</text>
+
+  <!-- legend -->
+  <line x1="100" y1="584" x2="132" y2="584" stroke="#12b76a" stroke-width="3"/>
+  <text x="140" y="588" class="legend">无 TTL、无 prune：一直可检索</text>
+
+  <line x1="360" y1="584" x2="392" y2="584" stroke="#f04438" stroke-width="2.5" stroke-dasharray="8 5"/>
+  <text x="400" y="588" class="legend">expires_at / prune --days 90</text>
+
+  <line x1="680" y1="584" x2="712" y2="584" stroke="#7f56d9" stroke-width="2.5" stroke-dasharray="3 5"/>
+  <text x="720" y="588" class="legend">access 排序衰减</text>
+
+  <text x="100" y="608" class="note">注：相关提示不会自动延长 TTL，也不会更新旧 atom 的 last_accessed；可能产生新 atom、去重或 supersede。</text>
+</svg>

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>记忆检查器</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" data-view="overview" aria-label="记忆检查器首页">
+        <span class="brand-mark">记</span>
+        <span class="brand-copy"><strong>记忆</strong><small>检查器</small></span>
+      </a>
+
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item is-active" data-view="overview">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-item" data-view="memories">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4v2h10V8H7Zm0 4v2h10v-2H7Zm0 4v2h6v-2H7Z"/></svg>
+          <span>记忆</span>
+        </button>
+        <button class="nav-item" data-view="graph">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Zm9 2a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Zm-9 7a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Zm9 1a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM10 8h4M8 12.8l2.4 2.2M16 15.2l-2.3 2.1"/></svg>
+          <span>主题</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="daemon-state" class="daemon-state">
+          <span class="status-dot"></span>
+          <span id="daemon-label">连接中</span>
+        </div>
+        <p>只读 &middot; 本机</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="title-block">
+          <h1 id="page-title">总览</h1>
+          <p id="page-subtitle">安静地查看你的 Agent 记住了什么。</p>
+        </div>
+        <div class="top-actions">
+          <label class="global-search" aria-label="搜索记忆">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <input id="global-search" type="search" placeholder="搜索记忆…" autocomplete="off" spellcheck="false">
+          </label>
+          <button id="theme-toggle" class="icon-button" type="button" title="切换深色模式" aria-label="切换深色模式">
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="loading" class="loading-bar" hidden></div>
+
+      <section id="view-overview" class="view is-active">
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-label">活跃记忆</span>
+            <strong id="stat-active" class="metric-value">–</strong>
+            <span id="stat-active-note" class="metric-note">当前 Agent 可见</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">原子总数</span>
+            <strong id="stat-total" class="metric-value">–</strong>
+            <span class="metric-note">包含未激活的版本</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">记忆事件</span>
+            <strong id="stat-events" class="metric-value">–</strong>
+            <span class="metric-note">保留审计历史</span>
+          </article>
+        </div>
+
+        <article class="panel category-panel">
+          <header class="panel-head">
+            <div><h2>主题分布</h2><p>按主主题统计，展示当前记忆的工作流分布。</p></div>
+          </header>
+          <div id="category-bars" class="category-grid"></div>
+        </article>
+
+        <div class="content-grid">
+          <article class="panel">
+            <header class="panel-head">
+              <div><h2>记忆类型</h2><p>Agent 当前保存的内容。</p></div>
+            </header>
+            <div id="kind-bars" class="bar-list"></div>
+          </article>
+
+          <article class="panel">
+            <header class="panel-head">
+              <div><h2>状态</h2><p>当前记忆的生命周期。</p></div>
+            </header>
+            <div id="status-list" class="status-list"></div>
+          </article>
+        </div>
+
+        <article class="panel recent-panel">
+          <header class="panel-head">
+            <div><h2>最近记忆</h2><p>当前存储中最新的原子。</p></div>
+            <button class="text-button" data-view="memories">查看全部</button>
+          </header>
+          <div class="table-wrap">
+            <table class="memory-table">
+              <thead><tr><th>记忆</th><th>类型</th><th>状态</th><th>更新时间</th></tr></thead>
+              <tbody id="recent-body"></tbody>
+            </table>
+            <div id="recent-empty" class="empty-state" hidden>还没有记忆。</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="view-memories" class="view">
+        <div class="toolbar">
+          <label class="field search-field">
+            <span class="sr-only">搜索记忆</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <input id="memory-search" type="search" placeholder="按正文、主题或谓词过滤" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field"><span>主题</span><select id="topic-filter"><option value="all">全部</option></select></label>
+          <label class="field"><span>主体</span><select id="category-filter"><option value="all">全部</option></select></label>
+          <label class="field"><span>状态</span><select id="status-filter"><option value="all">全部</option><option value="active">活跃</option><option value="superseded">已取代</option><option value="expired">已过期</option><option value="deleted">已删除</option><option value="candidate">候选</option></select></label>
+          <label class="field"><span>类型</span><select id="kind-filter"><option value="all">全部</option><option value="fact">事实</option><option value="preference">偏好</option><option value="decision">决策</option><option value="task">任务</option><option value="event">事件</option><option value="note">笔记</option></select></label>
+          <span id="memory-count" class="result-count"></span>
+        </div>
+
+        <article class="panel">
+          <div class="table-wrap">
+            <table class="memory-table">
+              <thead><tr><th>记忆</th><th>类型</th><th>状态</th><th>置信度</th><th>更新时间</th></tr></thead>
+              <tbody id="memory-body"></tbody>
+            </table>
+            <div id="memory-empty" class="empty-state" hidden>没有符合当前筛选条件的记忆。</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="view-graph" class="view">
+        <div class="toolbar">
+          <label class="field"><span>主题</span><select id="graph-topic"><option value="all">全部</option></select></label>
+          <label class="field"><span>主体</span><select id="graph-category"><option value="all">全部</option></select></label>
+          <label class="field"><span>类型</span><select id="graph-kind"><option value="all">全部</option><option value="fact">事实</option><option value="preference">偏好</option><option value="decision">决策</option><option value="task">任务</option><option value="event">事件</option><option value="note">笔记</option></select></label>
+          <span id="graph-count" class="result-count"></span>
+          <span class="graph-hint">横轴：加入时间（同批数据轻微抖动） · 纵轴：主主题 · 点大小：活跃度</span>
+          <button id="graph-reset" class="secondary-button" type="button">重置视图</button>
+        </div>
+
+        <article class="panel graph-panel">
+          <div id="graph-container" class="graph-container">
+            <div id="graph-empty" class="empty-state graph-empty" hidden>没有符合当前筛选条件的记忆。</div>
+          </div>
+          <div class="graph-legend">
+            <span>类型</span>
+            <span class="legend-item"><i class="legend-dot kind-fact"></i>事实</span>
+            <span class="legend-item"><i class="legend-dot kind-preference"></i>偏好</span>
+            <span class="legend-item"><i class="legend-dot kind-decision"></i>决策</span>
+            <span class="legend-item"><i class="legend-dot kind-task"></i>任务</span>
+            <span class="legend-item"><i class="legend-dot kind-event"></i>事件</span>
+            <span class="legend-item"><i class="legend-dot kind-note"></i>笔记</span>
+            <span class="legend-divider"></span>
+            <span class="legend-item"><i class="legend-ring"></i>全局可见</span>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <div id="drawer-overlay" class="drawer-overlay" hidden></div>
+  <aside id="detail-drawer" class="detail-drawer" aria-hidden="true" aria-label="记忆详情">
+    <div class="drawer-head">
+      <div class="drawer-badges"><span id="drawer-kind" class="badge">记忆</span><span id="drawer-status" class="badge">活跃</span></div>
+      <button id="drawer-close" class="icon-button" type="button" title="关闭" aria-label="关闭详情">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <h2 id="drawer-title" class="drawer-title">记忆详情</h2>
+    <p id="drawer-text" class="drawer-text"></p>
+
+    <section class="drawer-section">
+      <h3>结构化声明</h3>
+      <div id="drawer-claim" class="claim-grid"></div>
+    </section>
+
+    <section class="drawer-section">
+      <h3>证据</h3>
+      <blockquote id="drawer-evidence" class="evidence-quote"></blockquote>
+      <p id="drawer-source" class="meta-text"></p>
+    </section>
+
+    <section class="drawer-section">
+      <h3>元数据</h3>
+      <div id="drawer-meta" class="meta-grid"></div>
+    </section>
+
+    <section class="drawer-section">
+      <h3>历史</h3>
+      <div id="drawer-history" class="timeline"></div>
+    </section>
+  </aside>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="/echarts.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

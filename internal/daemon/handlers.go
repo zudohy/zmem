@@ -148,6 +148,7 @@ type eventRequest struct {
 	OccurredAt     *time.Time        `json:"occurred_at"`
 	Metadata       map[string]string `json:"metadata"`
 	Actor          string            `json:"actor"`
+	Extract        bool              `json:"extract"`
 }
 
 type atomPatchRequest struct {
@@ -244,6 +245,10 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 	if err != nil {
 		writeAdmissionError(w, err)
 		return
+	}
+
+	if created && req.Extract && s.llm != nil {
+		s.enqueueExtraction(stored, agent)
 	}
 
 	status := http.StatusOK

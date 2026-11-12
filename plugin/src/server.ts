@@ -1,6 +1,7 @@
 import { tool } from "@opencode-ai/plugin";
 import { registerMemoryHooksV2, type V2SessionHookContext } from "./v2-hooks";
 import { writeHostProbe } from "./probe";
+import { configureTrace, pluginTrace } from "./trace";
 import { tools } from "./tools";
 
 export const SERVER_PLUGIN_ID = "memory-core";
@@ -55,15 +56,23 @@ function resultContent(result: unknown): string {
 export const memoryCoreServerPlugin: V2Plugin = {
   id: SERVER_PLUGIN_ID,
   async setup(context) {
+    configureTrace();
+    pluginTrace("setup_start", { hostVersion: context?.app?.version ?? "" });
     try {
       writeHostProbe(context?.app?.version);
+      pluginTrace("probe_written");
     } catch {
+      pluginTrace("probe_failed");
       console.error("[memory-core] capability probe could not be written");
     }
 
     // Hooks first: on OpenCode 2.2.1, session hooks registered after
     // tool.transform are not invoked. The v2 types omit session/tool hooks.
-    await registerMemoryHooksV2(context);
+    const registration = await registerMemoryHooksV2(context);
+    pluginTrace("hooks_registered", {
+      registered: registration.registered,
+      unavailable: registration.unavailable,
+    });
 
     await context.tool.transform((editor) => {
       for (const [name, definition] of Object.entries(tools)) {
