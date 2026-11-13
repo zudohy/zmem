@@ -5,6 +5,7 @@ import { createHookCore } from "./hook-core";
 import {
   CONTEXT_MARKER,
   MAX_TOOL_ERROR_CHARS,
+  MAX_TOOL_ERROR_SUMMARY_CHARS,
   metadataError,
   outputErrorMarker,
   type HookDeps,
@@ -163,12 +164,20 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
 
     "tool.execute.after": async (input, output) => {
       try {
-        const fromMetadata = metadataError(output?.metadata);
+        const fromMetadata = metadataError(output?.metadata)?.slice(
+          0,
+          MAX_TOOL_ERROR_SUMMARY_CHARS,
+        );
         const rawOutput = typeof output?.output === "string" ? output.output : "";
-        const fromOutput = rawOutput ? outputErrorMarker(rawOutput) : undefined;
+        const fromOutput = rawOutput
+          ? outputErrorMarker(rawOutput, input.tool)
+          : undefined;
         if (!fromMetadata && !fromOutput) return;
 
-        const content = (rawOutput.trim() || fromMetadata || fromOutput || "").slice(
+        // Store the failure signal, not the whole tool output. A real error can
+        // still carry a long stack trace, so keep the daemon's hard cap as a
+        // final guard without turning every failure into an 8K atom.
+        const content = (fromOutput ?? fromMetadata ?? "").slice(
           0,
           MAX_TOOL_ERROR_CHARS,
         );

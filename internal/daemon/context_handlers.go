@@ -99,14 +99,18 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 	for _, hit := range scored {
 		atoms = append(atoms, hit.Atom)
 	}
-	if len(atoms) == 0 && req.FallbackCore {
-		atoms, err = s.contextCoreAtoms(r.Context(), agent, grants)
-		if err != nil {
+	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(atoms)
+	if req.FallbackCore && block.UsedTokens == 0 {
+		coreAtoms, coreErr := s.contextCoreAtoms(r.Context(), agent, grants)
+		if coreErr != nil {
 			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
 			return
 		}
+		coreBlock := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(coreAtoms)
+		if coreBlock.UsedTokens > 0 {
+			block = coreBlock
+		}
 	}
-	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(atoms)
 	writeJSON(w, http.StatusOK, contextResponse{
 		Text:       block.Text,
 		UsedTokens: block.UsedTokens,

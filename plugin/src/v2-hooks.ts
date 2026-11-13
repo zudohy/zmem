@@ -1,7 +1,7 @@
 import { createHookCore } from "./hook-core";
 import {
   CONTEXT_MARKER,
-  MAX_TOOL_ERROR_CHARS,
+  MAX_TOOL_ERROR_SUMMARY_CHARS,
   captureKey,
   isRecord,
   metadataError,
@@ -106,24 +106,38 @@ function errorText(value: unknown): string {
 function toolErrorPayload(
   input: Record<string, unknown>,
 ): { content: string; error?: string } | undefined {
+  const tool = stringField(input.tool);
   const status = stringField(input.status);
   if (status === "error") {
-    const message = errorText(input.error);
-    const content = (message || "tool reported an error").slice(0, MAX_TOOL_ERROR_CHARS);
-    return { content, error: (message || "tool reported an error").slice(0, 500) };
+    const message = (errorText(input.error) || "tool reported an error").slice(
+      0,
+      MAX_TOOL_ERROR_SUMMARY_CHARS,
+    );
+    return { content: message, error: message };
   }
 
   const result = isRecord(input.result) ? input.result : {};
-  const content =
+  const rawContent =
     textOfContent(result.content) ||
     errorText(result.output) ||
     errorText(result.metadata);
   const fromMetadata = metadataError(result.metadata);
-  const fromOutput = content ? outputErrorMarker(content) : undefined;
-  const error = fromMetadata ?? fromOutput;
-  if (!error) return undefined;
+  if (fromMetadata) {
+    return {
+      content: fromMetadata.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS),
+      error: fromMetadata.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS),
+    };
+  }
 
-  return { content: content || error, error };
+  const fromOutput = rawContent
+    ? outputErrorMarker(rawContent, tool)
+    : undefined;
+  if (!fromOutput) return undefined;
+
+  return {
+    content: fromOutput.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS),
+    error: fromOutput.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS),
+  };
 }
 
 /**

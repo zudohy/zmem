@@ -255,9 +255,10 @@ async function runTool(operation) {
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 var CONTEXT_MARKER = "## Memory Context";
-var CONTEXT_BUDGET_MS = 120;
+var CONTEXT_BUDGET_MS = 800;
 var COMPACTING_QUERY = "session state decisions learnings";
 var MAX_TOOL_ERROR_CHARS = 8000;
+var MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 var SEEN_LIMIT = 1024;
 function createTaskTracker() {
   const pending = new Set;
@@ -321,13 +322,21 @@ function metadataError(metadata) {
 }
 var ERROR_LINE = /^(?:error|exception|panic|fatal)\b\s*[:!-]/i;
 var FAILURE_LINE = /^fail(?:ed|ure)?\b\s*[:!-]/i;
-var INLINE_ERROR = /\b(?:error|exception)\s*:/i;
-function outputErrorMarker(output) {
-  for (const raw of output.split(/\r?\n/)) {
+var CONTENT_PAYLOAD = /^(?:<path>|<content>|Read file|Name\s+Length|\{"ok":true)/i;
+var CONTENT_TOOLS = new Set(["read", "glob", "grep", "list"]);
+function outputErrorMarker(output, tool) {
+  const toolName = tool?.trim().toLowerCase();
+  if (toolName && CONTENT_TOOLS.has(toolName))
+    return;
+  const lines = output.split(/\r?\n/);
+  const first = lines.find((raw) => raw.trim().length > 0)?.trim();
+  if (!first || CONTENT_PAYLOAD.test(first))
+    return;
+  for (const raw of lines) {
     const line = raw.trim();
     if (!line)
       continue;
-    if (ERROR_LINE.test(line) || FAILURE_LINE.test(line) || INLINE_ERROR.test(line)) {
+    if (ERROR_LINE.test(line) || FAILURE_LINE.test(line)) {
       return line.slice(0, 500);
     }
   }
@@ -802,12 +811,12 @@ function createMemoryHooks(deps = {}) {
     },
     "tool.execute.after": async (input, output) => {
       try {
-        const fromMetadata = metadataError(output?.metadata);
+        const fromMetadata = metadataError(output?.metadata)?.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS);
         const rawOutput = typeof output?.output === "string" ? output.output : "";
-        const fromOutput = rawOutput ? outputErrorMarker(rawOutput) : undefined;
+        const fromOutput = rawOutput ? outputErrorMarker(rawOutput, input.tool) : undefined;
         if (!fromMetadata && !fromOutput)
           return;
-        const content = (rawOutput.trim() || fromMetadata || fromOutput || "").slice(0, MAX_TOOL_ERROR_CHARS);
+        const content = (fromOutput ?? fromMetadata ?? "").slice(0, MAX_TOOL_ERROR_CHARS);
         if (!content.trim())
           return;
         core.reportToolError({
@@ -1079,20 +1088,28 @@ function errorText(value) {
   return "";
 }
 function toolErrorPayload(input) {
+  const tool = stringField(input.tool);
   const status = stringField(input.status);
   if (status === "error") {
-    const message = errorText(input.error);
-    const content = (message || "tool reported an error").slice(0, MAX_TOOL_ERROR_CHARS);
-    return { content, error: (message || "tool reported an error").slice(0, 500) };
+    const message = (errorText(input.error) || "tool reported an error").slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS);
+    return { content: message, error: message };
   }
   const result = isRecord2(input.result) ? input.result : {};
-  const content = textOfContent(result.content) || errorText(result.output) || errorText(result.metadata);
+  const rawContent = textOfContent(result.content) || errorText(result.output) || errorText(result.metadata);
   const fromMetadata = metadataError(result.metadata);
-  const fromOutput = content ? outputErrorMarker(content) : undefined;
-  const error = fromMetadata ?? fromOutput;
-  if (!error)
+  if (fromMetadata) {
+    return {
+      content: fromMetadata.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS),
+      error: fromMetadata.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS)
+    };
+  }
+  const fromOutput = rawContent ? outputErrorMarker(rawContent, tool) : undefined;
+  if (!fromOutput)
     return;
-  return { content: content || error, error };
+  return {
+    content: fromOutput.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS),
+    error: fromOutput.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS)
+  };
 }
 async function registerMemoryHooksV2(context, deps = {}) {
   const core = createHookCore(deps);

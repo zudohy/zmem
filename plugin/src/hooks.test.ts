@@ -409,6 +409,48 @@ describe("fail-open behavior", () => {
     expect(calls.toolErrors[1]!.tool).toBe("test");
     expect(calls.toolErrors[1]!.content).toContain("FAIL: tests did not compile");
   });
+
+  test("ignores successful reads and stores only the explicit error marker", async () => {
+    const { client, calls } = fakeClient();
+    const hooks = createMemoryHooks({
+      client,
+      tracker: createTaskTracker(),
+    });
+
+    const sourceWithErrorText = {
+      title: "read",
+      output: [
+        "<path>D:\\memory-stack\\memory-core\\plugin\\src\\runtime.ts</path>",
+        "<type>file</type>",
+        "<content>",
+        "19: error: {",
+        "</content>",
+      ].join("\n"),
+      metadata: {},
+    };
+    await hooks["tool.execute.after"](
+      { tool: "read", sessionID: "ses_read", callID: "call_read", args: {} } as never,
+      sourceWithErrorText as never,
+    );
+    await hooks.flush();
+    expect(calls.toolErrors).toHaveLength(0);
+
+    const failed = {
+      title: "bash",
+      output: `Error: command failed\n${"stack line\n".repeat(2_000)}`,
+      metadata: { error: "command failed" },
+    };
+    await hooks["tool.execute.after"](
+      { tool: "bash", sessionID: "ses_bash", callID: "call_bash", args: {} } as never,
+      failed as never,
+    );
+    await hooks.flush();
+
+    expect(calls.toolErrors).toHaveLength(1);
+    expect(calls.toolErrors[0]!.content).toBe("Error: command failed");
+    expect(calls.toolErrors[0]!.error).toBe("command failed");
+    expect(calls.toolErrors[0]!.content.length).toBeLessThan(100);
+  });
 });
 
 
@@ -613,6 +655,18 @@ describe("V2 runtime hooks", () => {
       id: "call_3",
       status: "completed",
       result: { content: [{ type: "text", text: "FAIL: tests did not compile" }] },
+    });
+    await fire(callbacks, "tool.execute.after", {
+      tool: "read",
+      sessionID: "ses_v2",
+      id: "call_4",
+      status: "completed",
+      result: {
+        content: [{
+          type: "text",
+          text: "<path>runtime.ts</path>\n<content>\nerror: {\n</content>",
+        }],
+      },
     });
     await tracker.flush();
 

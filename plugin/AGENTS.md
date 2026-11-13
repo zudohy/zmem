@@ -11,7 +11,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 | V2 entry | `src/server.ts` | host-level singleton `{id:"memory-core", setup}`; hooks first, then `tool.transform`; setup runs once per host |
 | V1 hooks | `src/hooks.ts` | `chat.message`, `experimental.chat.messages.transform`, `experimental.session.compacting`, `tool.execute.after` |
 | V2 hooks | `src/v2-hooks.ts` | `session.prompt/context/compaction`, `tool.execute.after` |
-| Shared core | `src/hook-core.ts` | capture/context/tool-error, dedupe sets, 120 ms budget, one spawn attempt |
+| Shared core | `src/hook-core.ts` | capture/context/tool-error, dedupe sets, 800 ms budget, one spawn attempt |
 | Shared utilities | `src/hook-util.ts` | marker, keys, search shaping, trace, bounds |
 | Runtime/client | `src/runtime.ts` | runtime.json per call, token selection, fetch, 5 s timeout, envelopes |
 | Tools | `src/tools.ts` | six tool schemas |
@@ -24,7 +24,8 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 - V2 `server.ts` is a host-level singleton. `setup` must be idempotent; agents share one plugin instance and one daemon. Per-agent state belongs in `context.agent`, never in module globals.
 - V2 must not be tool-only: the loaded entry must register the four hooks and the six tools.
 - `runtime.json` is re-read on every call; `url` wins over `addr`; token selection is by `ToolContext.agent` id, then `main`, then first token.
-- All hooks fail open: no unhandled throw, no blocking the turn; context budget is 120 ms; daemon-down injects nothing.
+- All hooks fail open: no unhandled throw, no blocking the turn; context budget is 800 ms; daemon-down injects nothing.
+- Tool failures use explicit signals only (`metadata.error` or a strict output prefix); never scan source/file payloads for `error:`. A tool-error atom stores the 500-character summary, not the full raw output; the 8000-character daemon cap remains a final guard.
 - Context uses `## Memory Context`, is injected once per prompt key, and never stores the block in conversation history. Tool/external content stays under the untrusted header and `> ` blockquote.
 - Requests use bearer auth, JSON envelopes `{ok:true,data}` / `{ok:false,error:{code,message,status?,daemonCode?}}`, and 5 s timeout. Never disable TLS verification.
 - Probe failure is diagnostic only (`console.error`); it must not block tool loading.

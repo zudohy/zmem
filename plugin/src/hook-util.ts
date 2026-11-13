@@ -9,9 +9,10 @@ import type {
 } from "./runtime";
 
 export const CONTEXT_MARKER = "## Memory Context";
-export const CONTEXT_BUDGET_MS = 120;
+export const CONTEXT_BUDGET_MS = 800;
 export const COMPACTING_QUERY = "session state decisions learnings";
 export const MAX_TOOL_ERROR_CHARS = 8_000;
+export const MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 
 const SEEN_LIMIT = 1_024;
 
@@ -129,13 +130,30 @@ export function metadataError(metadata: unknown): string | undefined {
 
 const ERROR_LINE = /^(?:error|exception|panic|fatal)\b\s*[:!-]/i;
 const FAILURE_LINE = /^fail(?:ed|ure)?\b\s*[:!-]/i;
-const INLINE_ERROR = /\b(?:error|exception)\s*:/i;
+const CONTENT_PAYLOAD = /^(?:<path>|<content>|Read file|Name\s+Length|\{"ok":true)/i;
+const CONTENT_TOOLS = new Set(["read", "glob", "grep", "list"]);
 
-export function outputErrorMarker(output: string): string | undefined {
-  for (const raw of output.split(/\r?\n/)) {
+/**
+ * Returns an explicit error marker from tool output. This deliberately ignores
+ * source-file payloads and content-reading tools: a successful read of code
+ * containing "error:" is not a tool failure. Callers should prefer
+ * metadata.error and only use this for output-only failures.
+ */
+export function outputErrorMarker(
+  output: string,
+  tool?: string,
+): string | undefined {
+  const toolName = tool?.trim().toLowerCase();
+  if (toolName && CONTENT_TOOLS.has(toolName)) return undefined;
+
+  const lines = output.split(/\r?\n/);
+  const first = lines.find((raw) => raw.trim().length > 0)?.trim();
+  if (!first || CONTENT_PAYLOAD.test(first)) return undefined;
+
+  for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
-    if (ERROR_LINE.test(line) || FAILURE_LINE.test(line) || INLINE_ERROR.test(line)) {
+    if (ERROR_LINE.test(line) || FAILURE_LINE.test(line)) {
       return line.slice(0, 500);
     }
   }
