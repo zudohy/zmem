@@ -1,162 +1,200 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1660" height="1330" viewBox="-40 -40 1660 1330" role="img" aria-label="zmem 架构图">
-<rect x="-40" y="-40" width="1660" height="1330" fill="#ffffff"/>
-<g font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Helvetica Neue, Arial, sans-serif">
-<rect x="60" y="150" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="170" font-size="12" font-weight="600" fill="#1971c2">客户端</text>
-<rect x="60" y="266" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="286" font-size="12" font-weight="600" fill="#0c8599">接入层</text>
-<rect x="60" y="382" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="402" font-size="12" font-weight="600" fill="#7048e8">传输</text>
-<rect x="60" y="498" width="1460" height="170" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="518" font-size="12" font-weight="600" fill="#c92a2a">守护进程</text>
-<rect x="60" y="690" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="710" font-size="12" font-weight="600" fill="#e8590c">写入流水线</text>
-<rect x="60" y="806" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="826" font-size="12" font-weight="600" fill="#2f9e44">读取链路</text>
-<rect x="60" y="922" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="942" font-size="12" font-weight="600" fill="#d9480f">存储</text>
-<rect x="60" y="1038" width="1460" height="100" rx="14" fill="none" stroke="#868e96" stroke-width="1.2" stroke-dasharray="7 6" opacity="0.75"/>
-<text x="74" y="1058" font-size="12" font-weight="600" fill="#9c36b5">运维</text>
-<polyline points="350.0,242.0 350.0,296.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,296.0 346.8,289.0 353.2,289.0" fill="#343a40"/>
-<polyline points="580.0,242.0 580.9,268.0 349.9,268.9 350.0,296.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,296.0 346.8,289.0 353.2,289.0" fill="#343a40"/>
-<polyline points="810.0,242.0 809.8,269.3 579.2,269.6 580.0,296.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="580.0,296.0 576.6,289.1 583.0,288.9" fill="#343a40"/>
-<polyline points="1040.0,242.0 1041.1,268.9 810.5,269.9 810.0,296.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="810.0,296.0 806.9,288.9 813.3,289.1" fill="#343a40"/>
-<polyline points="1270.0,242.0 1270.0,296.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="1270.0,296.0 1266.8,289.0 1273.2,289.0" fill="#343a40"/>
-<polyline points="350.0,358.0 350.0,412.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,412.0 346.8,405.0 353.2,405.0" fill="#343a40"/>
-<polyline points="580.0,358.0 579.2,383.9 350.7,385.4 350.0,412.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,412.0 347.0,404.9 353.4,405.1" fill="#343a40"/>
-<polyline points="810.0,358.0 809.6,385.0 349.3,384.1 350.0,412.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,412.0 346.6,405.1 353.0,404.9" fill="#343a40"/>
-<polyline points="1270.0,358.0 1269.1,384.7 580.2,384.4 580.0,412.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="580.0,412.0 576.9,405.0 583.3,405.0" fill="#343a40"/>
-<polyline points="450.0,443.0 480.0,443.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="480.0,443.0 473.0,446.2 473.0,439.8" fill="#343a40"/>
-<polyline points="580.0,474.0 579.0,500.5 465.5,500.5 465.0,528.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="465.0,528.0 461.9,520.9 468.3,521.1" fill="#343a40"/>
-<polyline points="465.0,590.0 350.0,600.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,600.0 356.7,596.2 357.3,602.6" fill="#343a40"/>
-<polyline points="465.0,590.0 1270.0,600.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="1270.0,600.0 1263.0,603.1 1263.0,596.7" fill="#343a40"/>
-<polyline points="680.0,559.0 940.0,559.0" fill="none" stroke="#868e96" stroke-width="1.3" stroke-dasharray="6 5" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="940.0,559.0 933.0,562.2 933.0,555.8" fill="#868e96"/>
-<polyline points="1040.0,590.0 1040.0,720.0" fill="none" stroke="#868e96" stroke-width="1.3" stroke-dasharray="6 5" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="1040.0,720.0 1036.8,713.0 1043.2,713.0" fill="#868e96"/>
-<polyline points="350.0,662.0 350.0,720.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,720.0 346.8,713.0 353.2,713.0" fill="#343a40"/>
-<polyline points="450.0,751.0 480.0,751.0" fill="none" stroke="#e8590c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="480.0,751.0 473.0,754.2 473.0,747.8" fill="#e8590c"/>
-<polyline points="680.0,751.0 710.0,751.0" fill="none" stroke="#e8590c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="710.0,751.0 703.0,754.2 703.0,747.8" fill="#e8590c"/>
-<polyline points="910.0,751.0 940.0,751.0" fill="none" stroke="#e8590c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="940.0,751.0 933.0,754.2 933.0,747.8" fill="#e8590c"/>
-<polyline points="1140.0,751.0 1170.0,751.0" fill="none" stroke="#e8590c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="1170.0,751.0 1163.0,754.2 1163.0,747.8" fill="#e8590c"/>
-<polyline points="1370.0,631.0 1408.0,631.5 1408.9,799.1 348.9,797.6 350.0,836.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="350.0,836.0 346.6,829.1 353.0,828.9" fill="#343a40"/>
-<polyline points="450.0,867.0 480.0,867.0" fill="none" stroke="#2f9e44" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="480.0,867.0 473.0,870.2 473.0,863.8" fill="#2f9e44"/>
-<polyline points="680.0,867.0 710.0,867.0" fill="none" stroke="#2f9e44" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="710.0,867.0 703.0,870.2 703.0,863.8" fill="#2f9e44"/>
-<polyline points="910.0,867.0 940.0,867.0" fill="none" stroke="#2f9e44" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="940.0,867.0 933.0,870.2 933.0,863.8" fill="#2f9e44"/>
-<polyline points="350.0,898.0 349.8,925.1 811.0,924.6 810.0,952.0" fill="none" stroke="#2f9e44" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="810.0,952.0 807.1,944.9 813.5,945.1" fill="#2f9e44"/>
-<polyline points="1270.0,782.0 1268.9,800.4 1435.1,800.2 1436.9,933.3 1340.5,934.9 1340.0,952.0" fill="none" stroke="#e8590c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="1340.0,952.0 1337.0,944.9 1343.4,945.1" fill="#e8590c"/>
-<polyline points="810.0,1014.0 810.0,1068.0" fill="none" stroke="#868e96" stroke-width="1.3" stroke-dasharray="6 5" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="810.0,1068.0 806.8,1061.0 813.2,1061.0" fill="#868e96"/>
-<rect x="250" y="180" width="200" height="62" rx="12" fill="#a5d8ff" fill-opacity="0.55" stroke="#1971c2" stroke-width="1.8"/>
-<text x="350" y="206.75" font-size="13" fill="#1e1e1e" text-anchor="middle">OpenCode 宿主</text>
-<text x="350" y="225" font-size="11" fill="#5c5f66" text-anchor="middle">V1 · 插件 &quot;.&quot;</text>
-<rect x="480" y="180" width="200" height="62" rx="12" fill="#a5d8ff" fill-opacity="0.55" stroke="#1971c2" stroke-width="1.8"/>
-<text x="580" y="206.75" font-size="13" fill="#1e1e1e" text-anchor="middle">OpenCode 宿主</text>
-<text x="580" y="225" font-size="11" fill="#5c5f66" text-anchor="middle">V2.2.1 · 插件 &quot;./server&quot;</text>
-<rect x="710" y="180" width="200" height="62" rx="12" fill="#a5d8ff" fill-opacity="0.55" stroke="#1971c2" stroke-width="1.8"/>
-<text x="810" y="206.75" font-size="13" fill="#1e1e1e" text-anchor="middle">zmem 命令行</text>
-<text x="810" y="225" font-size="11" fill="#5c5f66" text-anchor="middle">单个 Go 二进制</text>
-<rect x="940" y="180" width="200" height="62" rx="12" fill="#a5d8ff" fill-opacity="0.55" stroke="#1971c2" stroke-width="1.8"/>
-<text x="1040" y="206.75" font-size="13" fill="#1e1e1e" text-anchor="middle">MCP 客户端</text>
-<text x="1040" y="225" font-size="11" fill="#5c5f66" text-anchor="middle">任意宿主</text>
-<rect x="1170" y="180" width="200" height="62" rx="12" fill="#a5d8ff" fill-opacity="0.55" stroke="#1971c2" stroke-width="1.8"/>
-<text x="1270" y="206.75" font-size="13" fill="#1e1e1e" text-anchor="middle">记忆观察台</text>
-<text x="1270" y="225" font-size="11" fill="#5c5f66" text-anchor="middle">只读 UI</text>
-<rect x="250" y="296" width="200" height="62" rx="12" fill="#99e9f2" fill-opacity="0.55" stroke="#0c8599" stroke-width="1.8"/>
-<text x="350" y="322.75" font-size="13" fill="#1e1e1e" text-anchor="middle">OpenCode 插件</text>
-<text x="350" y="341" font-size="11" fill="#5c5f66" text-anchor="middle">6 个工具 · 8 个钩子</text>
-<rect x="480" y="296" width="200" height="62" rx="12" fill="#99e9f2" fill-opacity="0.55" stroke="#0c8599" stroke-width="1.8"/>
-<text x="580" y="322.75" font-size="13" fill="#1e1e1e" text-anchor="middle">命令行子命令</text>
-<text x="580" y="341" font-size="11" fill="#5c5f66" text-anchor="middle">add · search · doctor</text>
-<rect x="710" y="296" width="200" height="62" rx="12" fill="#99e9f2" fill-opacity="0.55" stroke="#0c8599" stroke-width="1.8"/>
-<text x="810" y="322.75" font-size="13" fill="#1e1e1e" text-anchor="middle">MCP stdio 桥</text>
-<text x="810" y="341" font-size="11" fill="#5c5f66" text-anchor="middle">JSON-RPC</text>
-<rect x="1170" y="296" width="200" height="62" rx="12" fill="#99e9f2" fill-opacity="0.55" stroke="#0c8599" stroke-width="1.8"/>
-<text x="1270" y="322.75" font-size="13" fill="#1e1e1e" text-anchor="middle">UI 代理</text>
-<text x="1270" y="341" font-size="11" fill="#5c5f66" text-anchor="middle">服务端注入令牌</text>
-<rect x="250" y="412" width="200" height="62" rx="12" fill="#d0bfff" fill-opacity="0.55" stroke="#7048e8" stroke-width="1.8"/>
-<text x="350" y="438.75" font-size="13" fill="#1e1e1e" text-anchor="middle">runtime.json</text>
-<text x="350" y="457" font-size="11" fill="#5c5f66" text-anchor="middle">地址 + 各 agent 令牌</text>
-<rect x="480" y="412" width="200" height="62" rx="12" fill="#d0bfff" fill-opacity="0.55" stroke="#7048e8" stroke-width="1.8"/>
-<text x="580" y="438.75" font-size="13" fill="#1e1e1e" text-anchor="middle">HTTP /v1</text>
-<text x="580" y="457" font-size="11" fill="#5c5f66" text-anchor="middle">本机明文 · 远程 TLS</text>
-<rect x="250" y="528" width="430" height="62" rx="12" fill="#ffc9c9" fill-opacity="0.55" stroke="#c92a2a" stroke-width="1.8"/>
-<text x="465" y="554.75" font-size="13" fill="#1e1e1e" text-anchor="middle">路由 + 鉴权 + 处理器</text>
-<text x="465" y="573" font-size="11" fill="#5c5f66" text-anchor="middle">令牌 → agent → 命名空间 → 路由</text>
-<rect x="940" y="528" width="200" height="62" rx="12" fill="#e9ecef" fill-opacity="0.55" stroke="#868e96" stroke-width="1.8" stroke-dasharray="7 5"/>
-<text x="1040" y="554.75" font-size="13" fill="#1e1e1e" text-anchor="middle">LLM 抽取器</text>
-<text x="1040" y="573" font-size="11" fill="#5c5f66" text-anchor="middle">可选（--llm）</text>
-<rect x="250" y="600" width="200" height="62" rx="12" fill="#ffc9c9" fill-opacity="0.55" stroke="#c92a2a" stroke-width="1.8"/>
-<text x="350" y="626.75" font-size="13" fill="#1e1e1e" text-anchor="middle">写入处理器</text>
-<text x="350" y="645" font-size="11" fill="#5c5f66" text-anchor="middle">atoms · events</text>
-<rect x="1170" y="600" width="200" height="62" rx="12" fill="#ffc9c9" fill-opacity="0.55" stroke="#c92a2a" stroke-width="1.8"/>
-<text x="1270" y="626.75" font-size="13" fill="#1e1e1e" text-anchor="middle">读取处理器</text>
-<text x="1270" y="645" font-size="11" fill="#5c5f66" text-anchor="middle">search · context</text>
-<rect x="250" y="720" width="200" height="62" rx="12" fill="#ffec99" fill-opacity="0.55" stroke="#e8590c" stroke-width="1.8"/>
-<text x="350" y="746.75" font-size="13" fill="#1e1e1e" text-anchor="middle">准入</text>
-<text x="350" y="765" font-size="11" fill="#5c5f66" text-anchor="middle">幂等校验</text>
-<rect x="480" y="720" width="200" height="62" rx="12" fill="#ffec99" fill-opacity="0.55" stroke="#e8590c" stroke-width="1.8"/>
-<text x="580" y="746.75" font-size="13" fill="#1e1e1e" text-anchor="middle">脱敏</text>
-<text x="580" y="765" font-size="11" fill="#5c5f66" text-anchor="middle">密钥模式匹配</text>
-<rect x="710" y="720" width="200" height="62" rx="12" fill="#ffec99" fill-opacity="0.55" stroke="#e8590c" stroke-width="1.8"/>
-<text x="810" y="746.75" font-size="13" fill="#1e1e1e" text-anchor="middle">原子化</text>
-<text x="810" y="765" font-size="11" fill="#5c5f66" text-anchor="middle">切分为 claim</text>
-<rect x="940" y="720" width="200" height="62" rx="12" fill="#ffec99" fill-opacity="0.55" stroke="#e8590c" stroke-width="1.8"/>
-<text x="1040" y="746.75" font-size="13" fill="#1e1e1e" text-anchor="middle">归一化 + 校验</text>
-<text x="1040" y="765" font-size="11" fill="#5c5f66" text-anchor="middle">实体 · 证据</text>
-<rect x="1170" y="720" width="200" height="62" rx="12" fill="#ffec99" fill-opacity="0.55" stroke="#e8590c" stroke-width="1.8"/>
-<text x="1270" y="746.75" font-size="13" fill="#1e1e1e" text-anchor="middle">提交</text>
-<text x="1270" y="765" font-size="11" fill="#5c5f66" text-anchor="middle">去重 · 冲突 · 取代</text>
-<rect x="250" y="836" width="200" height="62" rx="12" fill="#b2f2bb" fill-opacity="0.55" stroke="#2f9e44" stroke-width="1.8"/>
-<text x="350" y="862.75" font-size="13" fill="#1e1e1e" text-anchor="middle">检索通道</text>
-<text x="350" y="881" font-size="11" fill="#5c5f66" text-anchor="middle">FTS5 BM25 · 实体图</text>
-<rect x="480" y="836" width="200" height="62" rx="12" fill="#b2f2bb" fill-opacity="0.55" stroke="#2f9e44" stroke-width="1.8"/>
-<text x="580" y="862.75" font-size="13" fill="#1e1e1e" text-anchor="middle">RRF 融合</text>
-<text x="580" y="881" font-size="11" fill="#5c5f66" text-anchor="middle">排名合并</text>
-<rect x="710" y="836" width="200" height="62" rx="12" fill="#b2f2bb" fill-opacity="0.55" stroke="#2f9e44" stroke-width="1.8"/>
-<text x="810" y="862.75" font-size="13" fill="#1e1e1e" text-anchor="middle">时间衰减</text>
-<text x="810" y="881" font-size="11" fill="#5c5f66" text-anchor="middle">半衰期加权</text>
-<rect x="940" y="836" width="200" height="62" rx="12" fill="#b2f2bb" fill-opacity="0.55" stroke="#2f9e44" stroke-width="1.8"/>
-<text x="1040" y="862.75" font-size="13" fill="#1e1e1e" text-anchor="middle">上下文装配</text>
-<text x="1040" y="881" font-size="11" fill="#5c5f66" text-anchor="middle">预算 + 不可信围栏</text>
-<rect x="250" y="952" width="1120" height="62" rx="12" fill="#ffd8a8" fill-opacity="0.55" stroke="#d9480f" stroke-width="1.8"/>
-<text x="810" y="978.75" font-size="13" fill="#1e1e1e" text-anchor="middle">单写队列 → SQLite（WAL）</text>
-<text x="810" y="997" font-size="11" fill="#5c5f66" text-anchor="middle">~/.zmem/zmem.db · atoms · events · entities · FTS5 · 迁移</text>
-<rect x="250" y="1068" width="1120" height="62" rx="12" fill="#eebefa" fill-opacity="0.55" stroke="#9c36b5" stroke-width="1.8"/>
-<text x="810" y="1094.75" font-size="13" fill="#1e1e1e" text-anchor="middle">导出 / 导入 .mem · 备份 · 清理 · 任务 · 生命周期</text>
-<text x="810" y="1113" font-size="11" fill="#5c5f66" text-anchor="middle">仅 operator 可用，全部经过存储串行化</text>
-<text x="58" y="62" font-size="30" fill="#1e1e1e">zmem —— 本地优先的编码 Agent 记忆系统</text>
-<text x="58" y="94" font-size="13" fill="#495057">单个 Go 二进制：命令行 · 守护进程 · REST · MCP · 写入流水线 · 混合检索 · SQLite</text>
-<line x1="74" y1="1186" x2="110" y2="1186" stroke="#343a40" stroke-width="1.6"/>
-<text x="122" y="1190" font-size="12" fill="#495057">调用 / 请求</text>
-<line x1="74" y1="1204" x2="110" y2="1204" stroke="#e8590c" stroke-width="2"/>
-<text x="122" y="1208" font-size="12" fill="#495057">写入流水线</text>
-<line x1="74" y1="1222" x2="110" y2="1222" stroke="#2f9e44" stroke-width="2"/>
-<text x="122" y="1226" font-size="12" fill="#495057">读取链路</text>
-<line x1="74" y1="1240" x2="110" y2="1240" stroke="#868e96" stroke-width="1.3" stroke-dasharray="6 5"/>
-<text x="122" y="1244" font-size="12" fill="#495057">可选 / 运维</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 1390 1540" width="1390" height="1540" role="img" aria-label="zmem 架构图">
+<rect x="-30" y="-30" width="1390" height="1540" fill="#ffffff"/>
+<g font-family='Excalifont, Xiaolai, "Comic Sans MS", "Segoe Print", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif' stroke-linecap="round">
+<path d="M59.3 120.4 C466.5 120.4, 872.1 119.4, 1290.0 120.0 Q1289.5 120.2 1289.2 120.5 C1290.0 163.3, 1290.1 206.6, 1290.0 252.0 Q1289.9 252.4 1290.3 252.0 C884.5 251.9, 478.0 252.6, 60.0 252.0 Q60.1 251.9 59.3 251.8 C60.4 208.8, 59.7 165.0, 60.0 120.0 Q60.0 119.5 59.8 119.6 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M60.5 120.5 C466.0 120.4, 872.3 119.3, 1290.0 120.0 Q1289.8 119.9 1290.2 119.2 C1289.7 163.6, 1290.4 207.6, 1290.0 252.0 Q1289.5 252.7 1290.6 251.3 C884.6 251.4, 478.4 251.7, 60.0 252.0 Q60.3 251.3 59.3 252.5 C60.1 208.3, 59.4 164.2, 60.0 120.0 Q60.6 120.6 60.0 119.4 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="144" font-size="16" fill="#495057">客户端</text>
+<path d="M59.8 282.1 C466.4 281.9, 871.7 282.5, 1290.0 282.0 Q1290.8 282.8 1289.2 282.5 C1290.4 326.0, 1290.1 369.5, 1290.0 414.0 Q1290.0 413.2 1289.4 413.8 C884.7 414.1, 477.5 414.4, 60.0 414.0 Q60.4 413.3 59.9 413.5 C60.4 370.8, 59.9 327.0, 60.0 282.0 Q59.8 282.3 59.6 281.4 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M60.5 281.9 C465.8 281.5, 872.4 281.9, 1290.0 282.0 Q1289.8 281.9 1289.7 281.4 C1290.5 325.8, 1289.7 369.5, 1290.0 414.0 Q1290.5 413.9 1290.1 413.2 C884.2 413.7, 478.6 413.3, 60.0 414.0 Q60.2 414.0 59.6 413.9 C59.8 371.0, 59.8 327.5, 60.0 282.0 Q60.0 281.2 60.7 282.4 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="306" font-size="16" fill="#495057">接入层</text>
+<path d="M60.2 444.4 C466.1 444.5, 871.1 443.6, 1290.0 444.0 Q1290.7 444.8 1290.2 443.6 C1289.8 487.1, 1290.3 530.7, 1290.0 576.0 Q1290.6 575.8 1289.9 576.0 C883.5 576.3, 478.0 576.0, 60.0 576.0 Q60.5 576.4 59.4 575.8 C59.9 533.1, 59.9 489.5, 60.0 444.0 Q60.1 444.0 60.0 444.8 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M59.8 443.8 C466.3 444.5, 872.1 444.2, 1290.0 444.0 Q1289.5 444.0 1289.6 443.6 C1290.6 487.8, 1290.4 530.5, 1290.0 576.0 Q1289.4 576.5 1289.8 575.2 C884.2 575.9, 477.7 576.5, 60.0 576.0 Q60.8 576.5 60.7 575.7 C59.7 532.9, 59.9 489.1, 60.0 444.0 Q59.4 444.1 59.4 443.4 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="468" font-size="16" fill="#495057">传输</text>
+<path d="M59.4 606.3 C466.2 605.4, 871.9 606.6, 1290.0 606.0 Q1289.8 605.3 1289.5 605.7 C1290.3 676.9, 1290.6 747.3, 1290.0 820.0 Q1289.7 819.6 1289.7 820.5 C884.5 820.0, 478.8 819.6, 60.0 820.0 Q60.1 819.2 60.1 820.2 C60.4 749.2, 60.0 679.4, 60.0 606.0 Q60.1 605.8 60.5 606.0 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M59.8 605.5 C465.9 605.4, 872.2 606.4, 1290.0 606.0 Q1290.3 606.1 1289.7 606.6 C1290.0 676.8, 1289.9 746.8, 1290.0 820.0 Q1290.3 820.1 1289.4 820.6 C883.9 820.5, 478.8 820.2, 60.0 820.0 Q60.6 819.4 60.5 819.5 C59.4 749.9, 60.6 678.4, 60.0 606.0 Q60.3 605.9 59.3 605.3 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="630" font-size="16" fill="#495057">守护进程</text>
+<path d="M60.6 849.9 C465.4 850.6, 871.8 850.0, 1290.0 850.0 Q1290.2 850.3 1290.3 850.3 C1290.0 893.7, 1290.4 937.3, 1290.0 982.0 Q1289.4 982.4 1289.7 982.5 C884.0 982.5, 477.6 981.7, 60.0 982.0 Q60.3 981.5 59.8 982.1 C59.7 938.8, 60.4 895.6, 60.0 850.0 Q59.8 850.8 60.4 850.5 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M59.9 850.1 C466.0 850.4, 871.1 850.3, 1290.0 850.0 Q1290.5 849.5 1289.6 850.3 C1290.5 892.9, 1289.5 937.1, 1290.0 982.0 Q1289.7 982.7 1289.3 981.5 C884.8 982.0, 478.8 982.7, 60.0 982.0 Q59.5 982.0 60.8 981.2 C59.5 938.1, 60.5 895.3, 60.0 850.0 Q59.8 850.2 59.4 849.8 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="874" font-size="16" fill="#495057">写入流水线</text>
+<path d="M60.7 1012.1 C466.4 1011.9, 871.4 1011.8, 1290.0 1012.0 Q1289.8 1012.4 1289.2 1012.1 C1290.6 1056.0, 1290.0 1099.3, 1290.0 1144.0 Q1290.5 1144.7 1290.1 1143.9 C884.0 1143.7, 478.5 1143.3, 60.0 1144.0 Q59.2 1143.7 59.4 1143.3 C60.0 1099.9, 59.5 1056.4, 60.0 1012.0 Q59.6 1012.0 59.8 1012.8 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M60.3 1012.7 C466.5 1012.7, 871.8 1012.0, 1290.0 1012.0 Q1290.0 1012.7 1290.1 1012.2 C1289.7 1055.0, 1290.1 1098.7, 1290.0 1144.0 Q1289.5 1144.7 1290.3 1144.7 C883.8 1143.7, 477.9 1143.9, 60.0 1144.0 Q60.5 1143.4 60.1 1144.3 C59.5 1099.7, 59.7 1056.8, 60.0 1012.0 Q59.3 1012.0 59.5 1012.2 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="1036" font-size="16" fill="#495057">读取链路</text>
+<path d="M60.4 1173.7 C465.9 1174.4, 871.7 1174.2, 1290.0 1174.0 Q1289.7 1174.2 1289.8 1174.4 C1289.8 1217.6, 1290.4 1261.5, 1290.0 1306.0 Q1290.1 1306.2 1289.7 1305.6 C884.0 1305.5, 478.5 1305.9, 60.0 1306.0 Q60.3 1305.8 59.9 1305.3 C59.5 1262.5, 59.5 1219.4, 60.0 1174.0 Q60.8 1174.6 60.0 1174.5 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M60.0 1173.7 C465.8 1174.0, 872.5 1174.5, 1290.0 1174.0 Q1289.7 1174.7 1290.5 1173.3 C1290.2 1218.0, 1290.4 1261.0, 1290.0 1306.0 Q1289.6 1305.9 1289.6 1306.3 C883.6 1306.4, 477.7 1306.4, 60.0 1306.0 Q59.2 1306.0 59.9 1305.4 C60.6 1261.7, 59.4 1218.5, 60.0 1174.0 Q59.6 1174.6 60.4 1174.7 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="1198" font-size="16" fill="#495057">存储</text>
+<path d="M59.6 1335.2 C465.3 1336.0, 872.4 1336.1, 1290.0 1336.0 Q1290.8 1335.9 1289.3 1335.5 C1290.4 1379.5, 1289.9 1423.7, 1290.0 1468.0 Q1289.4 1468.1 1290.6 1467.9 C884.3 1468.3, 477.7 1468.0, 60.0 1468.0 Q59.5 1467.4 59.2 1468.4 C60.0 1424.9, 60.1 1381.5, 60.0 1336.0 Q59.9 1336.3 60.4 1336.4 Z" fill="#f8f9fa" stroke="none"/>
+<path d="M59.6 1335.7 C465.5 1336.5, 872.3 1336.0, 1290.0 1336.0 Q1290.7 1336.1 1290.4 1336.0 C1289.8 1380.1, 1290.6 1423.8, 1290.0 1468.0 Q1289.9 1467.5 1289.6 1468.3 C883.5 1468.5, 478.0 1468.0, 60.0 1468.0 Q60.1 1467.7 59.4 1468.0 C60.0 1425.0, 60.5 1380.5, 60.0 1336.0 Q60.7 1335.6 59.6 1335.4 Z" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="76" y="1360" font-size="16" fill="#495057">运维</text>
+<path d="M272.4 160.2 C326.6 159.9, 381.1 159.4, 438.0 160.0 Q460.4 159.5 460.1 182.4 C459.8 193.0, 459.7 205.0, 460.0 216.0 Q460.4 237.8 438.3 238.7 C383.0 238.0, 327.8 237.3, 272.0 238.0 Q249.5 237.6 249.3 216.6 C249.4 204.6, 250.6 193.4, 250.0 182.0 Q250.3 159.6 271.9 160.1 Z" fill="#a5d8ff" stroke="none"/>
+<path d="M271.6 159.9 C326.5 159.5, 381.0 160.6, 438.0 160.0 Q459.8 159.2 460.2 182.3 C459.6 192.7, 459.5 204.2, 460.0 216.0 Q460.4 238.2 437.9 238.6 C383.4 237.6, 328.9 238.3, 272.0 238.0 Q249.3 237.4 250.8 216.6 C250.6 205.3, 249.5 193.3, 250.0 182.0 Q250.0 160.6 272.2 159.9 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M521.6 160.3 C576.6 160.2, 631.4 159.8, 688.0 160.0 Q709.2 159.7 709.9 181.4 C710.2 192.7, 709.9 204.7, 710.0 216.0 Q710.0 238.7 688.2 237.5 C633.5 237.4, 578.7 237.7, 522.0 238.0 Q499.4 238.2 499.8 216.2 C500.1 204.7, 500.0 194.1, 500.0 182.0 Q499.5 159.6 522.2 160.5 Z" fill="#a5d8ff" stroke="none"/>
+<path d="M522.7 160.5 C576.4 159.5, 631.8 159.3, 688.0 160.0 Q710.8 160.7 710.0 181.9 C710.6 193.0, 709.7 204.1, 710.0 216.0 Q710.4 238.3 687.7 237.7 C632.5 238.7, 578.1 238.6, 522.0 238.0 Q499.9 238.2 500.7 215.3 C500.2 205.1, 499.4 193.6, 500.0 182.0 Q499.9 160.2 522.4 159.7 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M772.0 160.2 C826.9 159.8, 881.4 160.7, 938.0 160.0 Q959.7 159.6 959.4 182.0 C959.5 193.2, 960.1 204.8, 960.0 216.0 Q960.1 237.3 938.1 238.5 C883.3 238.0, 827.8 238.6, 772.0 238.0 Q749.7 238.8 749.9 215.6 C750.6 204.6, 749.5 193.9, 750.0 182.0 Q750.8 159.8 771.5 160.6 Z" fill="#a5d8ff" stroke="none"/>
+<path d="M772.2 160.6 C826.2 159.6, 882.1 160.5, 938.0 160.0 Q960.5 159.8 959.9 181.8 C960.0 193.5, 960.0 204.9, 960.0 216.0 Q960.8 238.6 938.1 237.6 C883.3 237.6, 829.1 238.0, 772.0 238.0 Q749.8 237.7 749.2 216.2 C749.8 204.6, 749.9 193.7, 750.0 182.0 Q750.5 160.1 772.6 159.3 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1021.6 160.4 C1076.5 160.5, 1131.3 160.6, 1188.0 160.0 Q1210.0 160.6 1209.3 182.4 C1209.5 193.4, 1210.1 204.8, 1210.0 216.0 Q1209.7 238.7 1188.2 238.4 C1133.7 238.2, 1078.4 237.5, 1022.0 238.0 Q1000.1 238.4 999.5 215.9 C1000.1 205.3, 1000.1 193.6, 1000.0 182.0 Q1000.7 160.6 1021.7 159.2 Z" fill="#a5d8ff" stroke="none"/>
+<path d="M1022.1 159.6 C1076.8 160.5, 1130.9 159.6, 1188.0 160.0 Q1210.1 159.2 1210.4 181.8 C1210.0 193.0, 1209.4 204.7, 1210.0 216.0 Q1210.1 238.8 1187.6 238.7 C1132.9 238.5, 1077.8 238.5, 1022.0 238.0 Q1000.8 238.1 1000.1 215.7 C999.8 205.1, 999.9 193.5, 1000.0 182.0 Q1000.2 159.9 1022.8 160.5 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.7 322.3 C327.1 322.2, 381.8 321.7, 438.0 322.0 Q459.6 321.8 460.1 343.4 C460.6 355.4, 459.8 366.3, 460.0 378.0 Q459.9 400.6 438.3 399.2 C383.8 399.8, 327.8 399.7, 272.0 400.0 Q249.6 400.4 249.5 377.9 C250.7 366.2, 250.2 355.8, 250.0 344.0 Q250.0 321.7 272.0 321.9 Z" fill="#99e9f2" stroke="none"/>
+<path d="M272.1 322.5 C326.8 322.5, 381.5 322.4, 438.0 322.0 Q460.7 321.5 459.4 344.8 C460.4 355.1, 459.4 366.5, 460.0 378.0 Q459.7 399.5 437.3 400.2 C382.5 399.7, 328.6 400.4, 272.0 400.0 Q249.4 399.6 250.4 377.4 C250.6 366.6, 249.9 355.1, 250.0 344.0 Q250.6 322.0 271.4 322.1 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M521.5 322.1 C576.9 321.9, 631.6 322.1, 688.0 322.0 Q709.7 322.1 710.6 344.8 C709.5 354.8, 710.0 366.8, 710.0 378.0 Q710.3 399.9 687.4 399.6 C633.0 399.4, 579.1 399.5, 522.0 400.0 Q499.4 400.1 500.6 377.5 C500.1 367.2, 500.5 355.1, 500.0 344.0 Q499.4 321.5 522.5 321.8 Z" fill="#99e9f2" stroke="none"/>
+<path d="M521.7 321.2 C577.3 321.6, 631.3 322.1, 688.0 322.0 Q710.3 322.6 709.5 343.9 C709.8 355.0, 709.3 366.8, 710.0 378.0 Q710.5 399.9 688.3 399.3 C632.6 399.5, 579.1 399.6, 522.0 400.0 Q500.4 399.4 499.7 377.6 C499.9 366.2, 499.6 355.1, 500.0 344.0 Q500.6 321.6 521.5 322.3 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M772.6 322.5 C826.5 321.6, 881.4 321.6, 938.0 322.0 Q960.0 321.9 960.0 343.4 C959.5 354.9, 960.6 367.1, 960.0 378.0 Q959.7 400.1 937.6 400.0 C882.8 400.7, 828.2 400.0, 772.0 400.0 Q749.6 400.6 750.0 377.6 C749.6 367.3, 750.3 355.9, 750.0 344.0 Q749.9 321.4 771.2 322.1 Z" fill="#99e9f2" stroke="none"/>
+<path d="M772.0 321.8 C826.3 321.3, 881.3 322.3, 938.0 322.0 Q959.5 322.1 959.4 343.9 C960.0 355.0, 960.5 367.1, 960.0 378.0 Q960.2 400.3 937.9 399.4 C883.3 399.9, 828.0 400.5, 772.0 400.0 Q749.4 400.4 749.6 377.4 C750.5 366.9, 750.5 354.9, 750.0 344.0 Q750.0 322.7 772.6 322.4 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1021.3 322.5 C1076.4 322.1, 1131.8 321.3, 1188.0 322.0 Q1210.6 322.6 1209.8 344.0 C1209.5 355.0, 1209.9 366.8, 1210.0 378.0 Q1210.5 399.7 1187.7 400.8 C1133.0 400.4, 1078.2 400.6, 1022.0 400.0 Q999.4 400.0 999.7 377.5 C1000.0 366.5, 1000.5 355.4, 1000.0 344.0 Q1000.1 322.6 1021.9 322.0 Z" fill="#99e9f2" stroke="none"/>
+<path d="M1021.5 321.4 C1076.5 321.5, 1132.1 321.7, 1188.0 322.0 Q1209.5 322.0 1210.3 344.3 C1209.3 355.0, 1209.4 366.4, 1210.0 378.0 Q1210.1 400.7 1188.3 399.6 C1133.6 400.5, 1078.1 400.5, 1022.0 400.0 Q1000.4 400.8 999.3 378.0 C999.7 367.0, 1000.2 355.2, 1000.0 344.0 Q1000.5 322.7 1022.2 321.7 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.5 484.2 C327.4 484.0, 381.7 484.5, 438.0 484.0 Q459.9 484.4 460.6 506.1 C459.7 516.6, 460.5 527.9, 460.0 540.0 Q459.6 562.3 437.9 562.5 C383.5 562.1, 328.1 562.1, 272.0 562.0 Q250.0 562.7 249.5 539.8 C250.4 528.1, 249.9 517.0, 250.0 506.0 Q249.3 483.5 272.0 483.3 Z" fill="#d0bfff" stroke="none"/>
+<path d="M271.6 484.3 C326.2 484.6, 382.2 484.1, 438.0 484.0 Q459.3 484.0 460.0 505.6 C459.8 517.6, 460.0 528.6, 460.0 540.0 Q460.2 561.9 438.6 562.3 C383.0 562.0, 328.3 561.7, 272.0 562.0 Q249.5 562.2 250.7 539.8 C249.8 529.4, 249.6 516.9, 250.0 506.0 Q250.0 483.7 272.0 483.5 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M522.3 484.6 C576.3 484.6, 630.9 483.8, 688.0 484.0 Q710.0 484.2 709.4 506.0 C709.6 517.7, 710.6 528.7, 710.0 540.0 Q709.5 562.3 688.0 562.3 C632.7 561.5, 578.4 561.8, 522.0 562.0 Q499.9 561.9 500.1 540.5 C499.3 528.2, 500.2 518.3, 500.0 506.0 Q500.5 483.9 522.4 484.3 Z" fill="#d0bfff" stroke="none"/>
+<path d="M522.5 483.6 C576.8 484.0, 631.2 484.6, 688.0 484.0 Q710.1 483.7 709.4 505.3 C710.2 517.9, 709.8 528.4, 710.0 540.0 Q709.5 561.5 687.5 561.3 C633.5 562.1, 578.5 561.6, 522.0 562.0 Q500.5 561.4 499.8 540.4 C499.6 529.1, 500.0 517.9, 500.0 506.0 Q499.8 484.1 521.2 483.5 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.5 646.3 C409.9 645.7, 546.6 645.5, 688.0 646.0 Q709.8 646.5 709.8 668.4 C710.2 678.9, 709.7 689.8, 710.0 702.0 Q710.8 724.5 688.0 723.7 C550.1 723.3, 413.6 724.5, 272.0 724.0 Q249.8 723.4 250.7 701.8 C250.3 691.0, 249.6 679.3, 250.0 668.0 Q250.8 645.7 272.4 646.2 Z" fill="#ffc9c9" stroke="none"/>
+<path d="M272.8 645.6 C409.0 646.4, 546.4 645.6, 688.0 646.0 Q709.6 646.0 709.9 668.8 C709.4 679.3, 710.6 690.6, 710.0 702.0 Q709.6 723.8 688.0 723.6 C551.4 723.7, 413.0 723.8, 272.0 724.0 Q250.3 723.4 249.3 702.3 C249.9 691.1, 249.5 679.2, 250.0 668.0 Q249.6 646.4 271.8 646.6 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1021.7 646.1 C1076.9 646.4, 1132.2 646.1, 1188.0 646.0 Q1209.4 645.8 1209.4 668.2 C1209.5 678.8, 1210.0 689.8, 1210.0 702.0 Q1210.6 723.4 1188.3 723.7 C1133.9 723.8, 1078.6 723.7, 1022.0 724.0 Q1000.2 723.5 999.6 702.2 C999.9 691.1, 1000.3 679.6, 1000.0 668.0 Q1000.7 646.4 1021.4 645.9 Z" fill="none" stroke="#1e1e1e" stroke-width="2.5" stroke-dasharray="8 10"/>
+<path d="M271.5 735.7 C326.8 735.4, 381.8 735.8, 438.0 736.0 Q459.3 735.2 460.3 758.3 C460.5 768.9, 459.3 781.1, 460.0 792.0 Q460.4 814.7 437.8 814.7 C383.6 813.3, 327.8 814.1, 272.0 814.0 Q250.7 814.0 249.6 791.6 C249.7 781.0, 249.7 770.0, 250.0 758.0 Q250.7 736.7 271.8 736.2 Z" fill="#ffc9c9" stroke="none"/>
+<path d="M272.0 736.0 C326.8 736.2, 381.7 735.8, 438.0 736.0 Q460.3 735.2 459.9 758.8 C459.7 769.4, 459.8 780.1, 460.0 792.0 Q460.5 814.6 438.2 814.6 C383.4 814.7, 328.1 814.4, 272.0 814.0 Q249.6 813.3 250.1 792.1 C249.5 781.3, 250.4 769.8, 250.0 758.0 Q249.7 736.2 272.0 736.4 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M771.8 735.7 C827.5 735.7, 881.4 735.3, 938.0 736.0 Q959.3 736.4 960.4 757.4 C960.7 768.9, 959.6 779.8, 960.0 792.0 Q960.2 814.3 938.2 814.1 C883.2 814.2, 827.8 813.6, 772.0 814.0 Q750.7 813.7 749.6 792.0 C749.8 781.1, 750.4 769.2, 750.0 758.0 Q750.2 736.4 772.0 736.5 Z" fill="#ffc9c9" stroke="none"/>
+<path d="M771.2 735.5 C827.3 736.2, 880.9 736.4, 938.0 736.0 Q960.8 735.8 960.2 757.8 C960.7 768.6, 960.0 780.1, 960.0 792.0 Q959.3 813.6 937.9 814.6 C883.9 813.4, 828.1 814.2, 772.0 814.0 Q750.2 813.4 749.3 791.6 C749.5 780.2, 749.6 770.0, 750.0 758.0 Q750.2 736.3 772.0 735.8 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.5 890.2 C327.4 890.5, 381.4 889.3, 438.0 890.0 Q459.9 890.4 460.3 911.6 C459.9 923.9, 459.8 933.9, 460.0 946.0 Q459.6 968.7 437.5 968.2 C383.4 967.6, 328.0 968.2, 272.0 968.0 Q249.4 968.6 249.7 946.2 C249.9 934.6, 249.7 923.5, 250.0 912.0 Q249.5 889.3 272.1 890.1 Z" fill="#ffec99" stroke="none"/>
+<path d="M272.4 890.6 C326.9 889.7, 381.3 889.5, 438.0 890.0 Q459.5 890.6 460.6 912.0 C460.6 922.6, 460.2 933.8, 460.0 946.0 Q460.3 967.5 438.0 967.3 C383.1 968.1, 329.0 967.6, 272.0 968.0 Q249.5 967.3 249.3 946.8 C250.4 934.7, 250.0 923.8, 250.0 912.0 Q249.9 889.3 271.6 889.8 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M522.0 889.8 C577.0 890.1, 632.2 889.9, 688.0 890.0 Q709.7 890.1 710.4 911.5 C710.6 922.7, 710.1 933.9, 710.0 946.0 Q710.5 968.4 688.5 968.1 C633.6 968.6, 578.0 967.5, 522.0 968.0 Q500.2 968.0 499.8 945.7 C499.5 934.7, 499.9 924.1, 500.0 912.0 Q500.7 890.2 521.3 889.2 Z" fill="#ffec99" stroke="none"/>
+<path d="M522.5 889.7 C577.0 889.8, 631.9 890.3, 688.0 890.0 Q709.8 889.2 710.0 912.4 C710.6 922.9, 710.6 934.1, 710.0 946.0 Q710.7 968.3 687.8 968.1 C633.9 967.9, 578.7 967.9, 522.0 968.0 Q499.7 968.6 500.5 945.2 C500.7 934.6, 499.4 923.2, 500.0 912.0 Q500.0 890.1 521.4 890.4 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M772.1 889.2 C827.0 890.4, 882.1 890.2, 938.0 890.0 Q960.4 890.6 960.0 911.4 C959.5 922.9, 960.5 933.8, 960.0 946.0 Q960.4 967.8 937.8 967.9 C882.9 967.8, 828.5 967.4, 772.0 968.0 Q749.2 968.4 750.6 945.2 C749.7 934.3, 750.1 922.9, 750.0 912.0 Q750.6 890.7 771.4 889.6 Z" fill="#ffec99" stroke="none"/>
+<path d="M772.0 890.6 C826.5 889.7, 881.8 889.8, 938.0 890.0 Q960.6 889.7 960.6 912.3 C959.6 923.4, 959.8 934.8, 960.0 946.0 Q960.2 968.6 938.8 968.4 C883.2 967.7, 828.1 967.9, 772.0 968.0 Q750.1 968.2 750.6 945.3 C749.8 934.3, 749.4 924.2, 750.0 912.0 Q750.1 889.4 771.8 889.3 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1022.7 890.0 C1077.4 890.2, 1131.1 890.4, 1188.0 890.0 Q1209.4 889.7 1209.8 912.8 C1209.5 922.7, 1209.6 933.8, 1210.0 946.0 Q1209.8 967.3 1188.0 967.5 C1133.9 967.9, 1078.9 967.4, 1022.0 968.0 Q999.3 968.1 999.9 946.3 C1000.5 934.7, 1000.6 923.6, 1000.0 912.0 Q1000.3 889.6 1021.6 889.9 Z" fill="#ffec99" stroke="none"/>
+<path d="M1021.9 890.3 C1076.7 889.7, 1131.6 890.2, 1188.0 890.0 Q1210.5 890.0 1209.2 912.7 C1210.4 922.7, 1210.7 934.3, 1210.0 946.0 Q1210.3 967.8 1187.8 967.9 C1133.2 967.4, 1078.9 967.5, 1022.0 968.0 Q1000.2 967.6 1000.3 945.7 C1000.3 934.9, 1000.4 923.9, 1000.0 912.0 Q999.8 890.4 1022.8 889.4 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.3 1052.7 C327.2 1051.3, 382.2 1052.2, 438.0 1052.0 Q459.3 1051.8 460.4 1074.5 C460.6 1084.9, 459.5 1096.3, 460.0 1108.0 Q460.0 1130.0 438.0 1129.3 C383.5 1129.9, 328.5 1129.4, 272.0 1130.0 Q249.3 1129.8 249.8 1108.8 C250.6 1096.7, 249.7 1085.8, 250.0 1074.0 Q250.2 1052.0 271.8 1052.0 Z" fill="#b2f2bb" stroke="none"/>
+<path d="M272.2 1051.6 C327.3 1052.4, 381.2 1052.5, 438.0 1052.0 Q460.1 1052.5 459.8 1074.8 C459.7 1085.9, 460.5 1097.1, 460.0 1108.0 Q459.4 1130.6 438.2 1129.6 C382.8 1129.8, 328.4 1129.7, 272.0 1130.0 Q250.6 1130.0 250.4 1107.4 C250.0 1096.3, 250.5 1086.1, 250.0 1074.0 Q250.1 1051.3 272.4 1052.4 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M522.2 1052.7 C577.1 1051.5, 632.1 1051.6, 688.0 1052.0 Q710.2 1051.6 709.4 1073.6 C710.3 1085.4, 709.9 1096.5, 710.0 1108.0 Q709.3 1130.6 688.2 1129.4 C633.1 1130.4, 578.9 1130.4, 522.0 1130.0 Q500.0 1129.5 499.5 1108.0 C500.6 1096.2, 500.0 1085.6, 500.0 1074.0 Q499.6 1051.9 522.0 1051.5 Z" fill="#b2f2bb" stroke="none"/>
+<path d="M522.5 1051.9 C577.3 1051.7, 631.7 1051.6, 688.0 1052.0 Q709.4 1051.4 710.5 1074.0 C709.8 1085.0, 709.3 1096.6, 710.0 1108.0 Q710.1 1130.3 688.0 1130.4 C633.5 1130.6, 577.9 1130.6, 522.0 1130.0 Q499.7 1130.2 500.7 1108.6 C499.7 1096.8, 499.7 1085.0, 500.0 1074.0 Q499.4 1051.6 522.5 1052.3 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M772.3 1051.7 C826.9 1051.4, 882.0 1052.4, 938.0 1052.0 Q959.7 1052.8 960.1 1073.6 C960.6 1085.5, 960.4 1096.8, 960.0 1108.0 Q959.8 1129.7 938.6 1130.7 C883.9 1130.1, 828.1 1130.6, 772.0 1130.0 Q750.2 1129.9 749.9 1107.8 C750.3 1097.4, 749.7 1085.0, 750.0 1074.0 Q750.8 1051.9 772.0 1052.4 Z" fill="#b2f2bb" stroke="none"/>
+<path d="M772.5 1052.4 C827.1 1051.5, 882.0 1052.6, 938.0 1052.0 Q959.6 1051.8 960.1 1074.5 C959.6 1084.5, 960.6 1095.9, 960.0 1108.0 Q960.3 1129.3 937.4 1130.1 C883.8 1130.3, 827.9 1130.5, 772.0 1130.0 Q749.8 1129.5 750.4 1108.4 C749.9 1097.2, 749.4 1085.5, 750.0 1074.0 Q750.7 1052.6 771.8 1052.7 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1021.8 1052.4 C1077.3 1051.4, 1131.7 1052.2, 1188.0 1052.0 Q1210.2 1051.6 1210.3 1074.4 C1209.3 1085.3, 1210.0 1097.0, 1210.0 1108.0 Q1209.3 1130.7 1188.5 1129.2 C1132.9 1130.6, 1078.2 1130.6, 1022.0 1130.0 Q1000.1 1129.5 999.5 1108.3 C999.9 1096.5, 999.5 1086.2, 1000.0 1074.0 Q1000.5 1052.5 1021.9 1051.7 Z" fill="#b2f2bb" stroke="none"/>
+<path d="M1021.8 1052.2 C1076.2 1051.9, 1132.1 1051.5, 1188.0 1052.0 Q1210.7 1052.7 1209.4 1074.5 C1209.9 1084.6, 1210.5 1096.6, 1210.0 1108.0 Q1209.6 1130.6 1187.9 1129.4 C1133.8 1130.1, 1078.4 1129.8, 1022.0 1130.0 Q999.5 1130.2 1000.3 1108.1 C999.4 1097.3, 1000.5 1085.3, 1000.0 1074.0 Q1000.7 1051.5 1021.8 1052.0 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.7 1213.6 C574.6 1213.8, 876.3 1213.4, 1188.0 1214.0 Q1210.2 1213.2 1209.6 1235.8 C1209.7 1246.9, 1210.1 1258.8, 1210.0 1270.0 Q1209.7 1292.4 1188.4 1291.8 C886.3 1291.7, 584.0 1291.6, 272.0 1292.0 Q249.9 1291.7 250.2 1270.7 C249.4 1259.1, 250.0 1247.5, 250.0 1236.0 Q250.4 1213.6 271.9 1214.8 Z" fill="#ffd8a8" stroke="none"/>
+<path d="M271.5 1213.5 C574.1 1214.3, 877.0 1213.9, 1188.0 1214.0 Q1210.2 1214.5 1210.4 1236.7 C1210.4 1247.1, 1209.4 1257.8, 1210.0 1270.0 Q1209.6 1291.7 1188.1 1292.5 C885.6 1291.4, 584.1 1292.4, 272.0 1292.0 Q250.2 1292.8 249.8 1269.4 C249.6 1259.3, 250.6 1247.6, 250.0 1236.0 Q250.6 1214.0 271.4 1213.9 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M271.6 1376.4 C573.9 1375.4, 876.2 1375.7, 1188.0 1376.0 Q1210.2 1376.4 1209.5 1397.3 C1209.4 1409.2, 1210.5 1420.6, 1210.0 1432.0 Q1210.5 1453.8 1188.0 1453.3 C886.1 1453.8, 584.0 1454.3, 272.0 1454.0 Q249.3 1453.3 250.0 1431.4 C249.7 1420.9, 250.5 1409.4, 250.0 1398.0 Q249.9 1376.4 271.8 1376.0 Z" fill="#eebefa" stroke="none"/>
+<path d="M271.8 1376.7 C574.7 1375.9, 876.2 1375.8, 1188.0 1376.0 Q1209.4 1376.0 1209.9 1397.9 C1210.1 1409.8, 1210.6 1421.1, 1210.0 1432.0 Q1210.2 1453.4 1188.5 1453.7 C886.1 1454.3, 583.2 1453.6, 272.0 1454.0 Q250.4 1454.0 249.6 1432.5 C250.3 1420.2, 249.3 1409.3, 250.0 1398.0 Q250.3 1376.6 271.3 1376.1 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M355.0 238.0 C355.0 266.5, 355.9 294.3, 355.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 312.0 L355.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 312.0 L355.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M605.0 238.0 C605.2 251.0, 604.4 265.1, 605.0 280.0 C522.5 280.3, 439.6 280.8, 355.0 280.0 C355.6 293.1, 354.6 307.1, 355.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 312.0 L355.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 312.0 L355.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M855.0 238.0 C855.3 251.0, 855.0 265.9, 855.0 280.0 C772.2 280.6, 690.4 280.0, 605.0 280.0 C605.1 294.1, 604.7 307.0, 605.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M600.5 312.0 L605.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M609.5 312.0 L605.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1105.0 238.0 C1105.0 251.6, 1105.5 266.0, 1105.0 280.0 C1022.9 279.3, 940.5 279.3, 855.0 280.0 C855.8 293.3, 854.6 307.1, 855.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M850.5 312.0 L855.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M859.5 312.0 L855.0 322.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1105.0 400.0 C1104.5 413.4, 1104.9 427.3, 1105.0 442.0 C939.3 441.7, 774.2 442.2, 605.0 442.0 C605.6 456.4, 604.3 469.1, 605.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M600.5 474.0 L605.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M609.5 474.0 L605.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M355.0 400.0 C355.1 427.5, 354.7 456.0, 355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 474.0 L355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 474.0 L355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M605.0 400.0 C604.9 413.7, 604.9 427.3, 605.0 442.0 C522.5 442.5, 440.5 442.2, 355.0 442.0 C355.8 455.7, 355.5 470.3, 355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 474.0 L355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 474.0 L355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M855.0 400.0 C854.3 413.6, 854.3 428.4, 855.0 442.0 C690.7 441.3, 524.3 441.7, 355.0 442.0 C355.7 456.1, 355.4 470.5, 355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 474.0 L355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 474.0 L355.0 484.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M460.0 523.0 C473.6 522.9, 486.1 522.2, 500.0 523.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M490.0 527.5 L500.0 523.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M490.0 518.5 L500.0 523.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M605.0 562.0 C604.8 575.4, 604.4 589.8, 605.0 604.0 C564.1 603.4, 523.3 604.8, 480.0 604.0 C480.2 618.6, 480.6 631.6, 480.0 646.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M475.5 636.0 L480.0 646.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M484.5 636.0 L480.0 646.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M480.0 724.0 C438.4 727.4, 397.4 732.7, 355.0 736.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M364.6 730.6 L355.0 736.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M365.4 739.5 L355.0 736.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M480.0 724.0 C603.4 728.1, 727.8 731.7, 855.0 736.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M844.8 740.2 L855.0 736.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M845.1 731.2 L855.0 736.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M710.0 685.0 C805.0 685.7, 901.2 685.4, 1000.0 685.0" fill="none" stroke="#1e1e1e" stroke-width="2.5" stroke-dasharray="8 10"/>
+<path d="M990.0 689.5 L1000.0 685.0" fill="none" stroke="#1e1e1e" stroke-width="2.5"/>
+<path d="M990.0 680.5 L1000.0 685.0" fill="none" stroke="#1e1e1e" stroke-width="2.5"/>
+<path d="M1105.0 724.0 C1104.4 760.5, 1105.7 797.4, 1105.0 835.0 C1022.2 835.2, 940.8 834.7, 855.0 835.0 C855.5 853.7, 854.7 872.2, 855.0 890.0" fill="none" stroke="#1e1e1e" stroke-width="2.5" stroke-dasharray="8 10"/>
+<path d="M850.5 880.0 L855.0 890.0" fill="none" stroke="#1e1e1e" stroke-width="2.5"/>
+<path d="M859.5 880.0 L855.0 890.0" fill="none" stroke="#1e1e1e" stroke-width="2.5"/>
+<path d="M355.0 814.0 C354.1 839.5, 355.8 864.0, 355.0 890.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 880.0 L355.0 890.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 880.0 L355.0 890.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M460.0 929.0 C472.8 929.6, 487.1 929.8, 500.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M490.0 933.5 L500.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M490.0 924.5 L500.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M710.0 929.0 C723.5 929.3, 736.9 929.7, 750.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M740.0 933.5 L750.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M740.0 924.5 L750.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M960.0 929.0 C973.5 929.3, 986.7 929.7, 1000.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M990.0 933.5 L1000.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M990.0 924.5 L1000.0 929.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M960.0 775.0 C1059.3 775.6, 1160.2 774.8, 1262.0 775.0 C1261.1 845.8, 1262.7 915.4, 1262.0 988.0 C962.1 988.0, 663.0 987.4, 355.0 988.0 C354.9 1008.5, 355.8 1031.0, 355.0 1052.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M350.5 1042.0 L355.0 1052.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M359.5 1042.0 L355.0 1052.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M460.0 1091.0 C472.4 1090.2, 486.0 1090.9, 500.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M490.0 1095.5 L500.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M490.0 1086.5 L500.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M710.0 1091.0 C722.5 1091.6, 736.4 1090.5, 750.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M740.0 1095.5 L750.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M740.0 1086.5 L750.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M960.0 1091.0 C973.0 1091.0, 986.4 1091.3, 1000.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M990.0 1095.5 L1000.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M990.0 1086.5 L1000.0 1091.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M355.0 1130.0 C355.7 1143.0, 354.1 1157.4, 355.0 1172.0 C478.5 1172.1, 602.0 1171.2, 730.0 1172.0 C729.5 1185.7, 729.6 1200.0, 730.0 1214.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M725.5 1204.0 L730.0 1214.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M734.5 1204.0 L730.0 1214.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1105.0 968.0 C1104.2 979.4, 1104.9 990.4, 1105.0 1002.0 C1146.6 1001.9, 1189.6 1001.5, 1232.0 1002.0 C1232.6 1053.8, 1232.4 1105.5, 1232.0 1159.0 C1204.7 1158.4, 1178.8 1159.9, 1150.0 1159.0 C1150.5 1177.8, 1150.5 1194.9, 1150.0 1214.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1145.5 1204.0 L1150.0 1214.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M1154.5 1204.0 L1150.0 1214.0" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M730.0 1292.0 C729.7 1319.6, 730.6 1347.1, 730.0 1376.0" fill="none" stroke="#1e1e1e" stroke-width="2.5" stroke-dasharray="8 10"/>
+<path d="M725.5 1366.0 L730.0 1376.0" fill="none" stroke="#1e1e1e" stroke-width="2.5"/>
+<path d="M734.5 1366.0 L730.0 1376.0" fill="none" stroke="#1e1e1e" stroke-width="2.5"/>
+<text x="355" y="195.5" font-size="18" fill="#1e1e1e" text-anchor="middle">OpenCode 宿主 V1</text>
+<text x="355" y="218.0" font-size="14" fill="#495057" text-anchor="middle">插件入口 &quot;.&quot;</text>
+<text x="605" y="195.5" font-size="18" fill="#1e1e1e" text-anchor="middle">OpenCode 宿主 V2</text>
+<text x="605" y="218.0" font-size="14" fill="#495057" text-anchor="middle">插件入口 &quot;./server&quot;</text>
+<text x="855" y="195.5" font-size="18" fill="#1e1e1e" text-anchor="middle">zmem 命令行</text>
+<text x="855" y="218.0" font-size="14" fill="#495057" text-anchor="middle">单个 Go 二进制</text>
+<text x="1105" y="195.5" font-size="18" fill="#1e1e1e" text-anchor="middle">MCP 客户端</text>
+<text x="1105" y="218.0" font-size="14" fill="#495057" text-anchor="middle">任意宿主</text>
+<text x="355" y="357.5" font-size="18" fill="#1e1e1e" text-anchor="middle">OpenCode 插件</text>
+<text x="355" y="380.0" font-size="14" fill="#495057" text-anchor="middle">6 个工具 · 8 个钩子</text>
+<text x="605" y="357.5" font-size="18" fill="#1e1e1e" text-anchor="middle">命令行子命令</text>
+<text x="605" y="380.0" font-size="14" fill="#495057" text-anchor="middle">add · search · doctor</text>
+<text x="855" y="357.5" font-size="18" fill="#1e1e1e" text-anchor="middle">MCP stdio 桥</text>
+<text x="855" y="380.0" font-size="14" fill="#495057" text-anchor="middle">JSON-RPC</text>
+<text x="1105" y="357.5" font-size="18" fill="#1e1e1e" text-anchor="middle">UI 代理</text>
+<text x="1105" y="380.0" font-size="14" fill="#495057" text-anchor="middle">只读观察台 · 注入令牌</text>
+<text x="355" y="519.5" font-size="18" fill="#1e1e1e" text-anchor="middle">runtime.json</text>
+<text x="355" y="542.0" font-size="14" fill="#495057" text-anchor="middle">地址 + 各 agent 令牌</text>
+<text x="605" y="519.5" font-size="18" fill="#1e1e1e" text-anchor="middle">HTTP /v1</text>
+<text x="605" y="542.0" font-size="14" fill="#495057" text-anchor="middle">本机明文 · 远程 TLS</text>
+<text x="480" y="681.5" font-size="18" fill="#1e1e1e" text-anchor="middle">路由 + 鉴权 + 处理器</text>
+<text x="480" y="704.0" font-size="14" fill="#495057" text-anchor="middle">令牌 → agent → 命名空间</text>
+<text x="1105" y="681.5" font-size="18" fill="#1e1e1e" text-anchor="middle">LLM 抽取器</text>
+<text x="1105" y="704.0" font-size="14" fill="#495057" text-anchor="middle">可选（--llm）</text>
+<text x="355" y="771.5" font-size="18" fill="#1e1e1e" text-anchor="middle">写入处理器</text>
+<text x="355" y="794.0" font-size="14" fill="#495057" text-anchor="middle">atoms · events</text>
+<text x="855" y="771.5" font-size="18" fill="#1e1e1e" text-anchor="middle">读取处理器</text>
+<text x="855" y="794.0" font-size="14" fill="#495057" text-anchor="middle">search · context</text>
+<text x="355" y="925.5" font-size="18" fill="#1e1e1e" text-anchor="middle">准入</text>
+<text x="355" y="948.0" font-size="14" fill="#495057" text-anchor="middle">幂等校验</text>
+<text x="605" y="925.5" font-size="18" fill="#1e1e1e" text-anchor="middle">脱敏</text>
+<text x="605" y="948.0" font-size="14" fill="#495057" text-anchor="middle">密钥模式匹配</text>
+<text x="855" y="925.5" font-size="18" fill="#1e1e1e" text-anchor="middle">原子化 + 归一化</text>
+<text x="855" y="948.0" font-size="14" fill="#495057" text-anchor="middle">切分 claim · 实体 · 证据</text>
+<text x="1105" y="925.5" font-size="18" fill="#1e1e1e" text-anchor="middle">提交</text>
+<text x="1105" y="948.0" font-size="14" fill="#495057" text-anchor="middle">去重 · 冲突 · 取代</text>
+<text x="355" y="1087.5" font-size="18" fill="#1e1e1e" text-anchor="middle">检索通道</text>
+<text x="355" y="1110.0" font-size="14" fill="#495057" text-anchor="middle">FTS5 BM25 · 实体图</text>
+<text x="605" y="1087.5" font-size="18" fill="#1e1e1e" text-anchor="middle">RRF 融合</text>
+<text x="605" y="1110.0" font-size="14" fill="#495057" text-anchor="middle">排名合并</text>
+<text x="855" y="1087.5" font-size="18" fill="#1e1e1e" text-anchor="middle">时间衰减</text>
+<text x="855" y="1110.0" font-size="14" fill="#495057" text-anchor="middle">半衰期加权</text>
+<text x="1105" y="1087.5" font-size="18" fill="#1e1e1e" text-anchor="middle">上下文装配</text>
+<text x="1105" y="1110.0" font-size="14" fill="#495057" text-anchor="middle">预算 + 不可信围栏</text>
+<text x="730" y="1249.5" font-size="18" fill="#1e1e1e" text-anchor="middle">单写队列 → SQLite（WAL）</text>
+<text x="730" y="1272.0" font-size="14" fill="#495057" text-anchor="middle">~/.zmem/zmem.db · atoms · events · entities · FTS5</text>
+<text x="730" y="1411.5" font-size="18" fill="#1e1e1e" text-anchor="middle">导出 / 导入 .mem · 备份 · 清理 · 任务 · 生命周期</text>
+<text x="730" y="1434.0" font-size="14" fill="#495057" text-anchor="middle">仅 operator 可用，全部经过存储串行化</text>
+<text x="24" y="56" font-size="32" fill="#1e1e1e">zmem 架构：本地优先的编码 Agent 记忆</text>
+<text x="24" y="86" font-size="16" fill="#495057">实线 = 调用 · 虚线 = 可选 / 运维</text>
 </g></svg>
