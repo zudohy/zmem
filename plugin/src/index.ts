@@ -10,11 +10,11 @@ function writeProbeSafely(config: unknown): void {
   } catch {
     // The probe is diagnostic. A filesystem failure must not stop the host
     // from loading the memory tools.
-    console.error("[memory-core] capability probe could not be written");
+    console.error("[zmem] capability probe could not be written");
   }
 }
 
-export const MemoryCorePlugin: Plugin = async () => {
+export const ZmemPlugin: Plugin = async () => {
   configureTrace();
   pluginTrace("v1_server_start");
   // Record what is knowable before the config hook runs; the config hook then
@@ -33,8 +33,8 @@ export const MemoryCorePlugin: Plugin = async () => {
 };
 
 const pluginModule = {
-  id: "memory-core",
-  server: MemoryCorePlugin,
+  id: "zmem",
+  server: ZmemPlugin,
 };
 
 export default pluginModule;

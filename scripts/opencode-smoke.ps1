@@ -4,7 +4,7 @@
     Runs the OpenCode end-to-end smoke against a temp memory home.
 
 .DESCRIPTION
-    Builds the current mem binary, creates a temp MEMORY_HOME and temp OpenCode
+    Builds the current zmem binary, creates a temp MEMORY_HOME and temp OpenCode
     config home, provisions distinct build/general daemon tokens, runs the real
     OpenCode CLI as both agents, and verifies the probe marker, atom ownership,
     and a single search recalling both atoms. The user's real OpenCode config
@@ -147,8 +147,8 @@ function Invoke-OpenCodeRun {
     if ($exitCode -ne 0) {
         throw ("OpenCode {0} failed with exit {1}; stderr: {2}" -f $Label, $exitCode, $stderr.Trim())
     }
-    if ($stdout -notmatch 'memory_add') {
-        throw "OpenCode $Label did not emit a memory_add event"
+    if ($stdout -notmatch 'zmem_add') {
+        throw "OpenCode $Label did not emit a zmem_add event"
     }
     return [ordered]@{
         label = $Label
@@ -194,8 +194,8 @@ foreach ($entry in $leaked) {
     [Environment]::SetEnvironmentVariable($entry.Name, $null, 'Process')
 }
 
-$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('memory-core-opencode-smoke-' + (Get-RandomHex 6))
-$memoryHome = Join-Path $tempRoot 'memory'
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('zmem-opencode-smoke-' + (Get-RandomHex 6))
+$zmemHome = Join-Path $tempRoot 'memory'
 $projectDir = Join-Path $tempRoot 'project'
 $configHome = Join-Path $tempRoot 'xdg-config'
 $configDir = Join-Path $configHome 'opencode'
@@ -203,17 +203,17 @@ $dataHome = Join-Path $tempRoot 'xdg-data'
 $cacheHome = Join-Path $tempRoot 'xdg-cache'
 $stateHome = Join-Path $tempRoot 'xdg-state'
 $configFile = Join-Path $configDir 'opencode.json'
-$memExe = Join-Path $tempRoot 'mem.exe'
-$runtimePath = Join-Path $memoryHome 'runtime.json'
-$probePath = Join-Path $memoryHome 'plugin-probe.json'
+$zmemExe = Join-Path $tempRoot 'zmem.exe'
+$runtimePath = Join-Path $zmemHome 'runtime.json'
+$probePath = Join-Path $zmemHome 'plugin-probe.json'
 $pluginDir = Join-Path $RepoRoot 'plugin'
 $pluginSpec = ($pluginDir -replace '\\', '/')
 $logPath = Join-Path $dataHome 'opencode/log/opencode.log'
 if (-not $ReportPath) {
-    $ReportPath = Join-Path ([System.IO.Path]::GetTempPath()) ('memory-core-opencode-smoke-report-' + (Get-RandomHex 4) + '.json')
+    $ReportPath = Join-Path ([System.IO.Path]::GetTempPath()) ('zmem-opencode-smoke-report-' + (Get-RandomHex 4) + '.json')
 }
 $script:tempRoot = $tempRoot
-$script:memoryHome = $memoryHome
+$script:memoryHome = $zmemHome
 $script:projectDir = $projectDir
 $script:childPids = New-Object System.Collections.ArrayList
 $daemonStarted = $false
@@ -221,7 +221,7 @@ $sourceHashBefore = ''
 $sourceHashAfter = ''
 $report = [ordered]@{}
 
-New-Item -ItemType Directory -Force -Path $memoryHome, $projectDir, $configDir, $dataHome, $cacheHome, $stateHome | Out-Null
+New-Item -ItemType Directory -Force -Path $zmemHome, $projectDir, $configDir, $dataHome, $cacheHome, $stateHome | Out-Null
 
 try {
     if (-not (Test-Path -LiteralPath $SourceConfig)) {
@@ -261,20 +261,20 @@ try {
     $env:CGO_ENABLED = '0'
     Push-Location $RepoRoot
     try {
-        $buildOutput = (& $go build -o $memExe ./cmd/mem 2>&1 | Out-String).Trim()
+        $buildOutput = (& $go build -o $zmemExe ./cmd/zmem 2>&1 | Out-String).Trim()
         $buildExit = $LASTEXITCODE
     } finally {
         Pop-Location
     }
-    Write-Output '=== mem build ==='
+    Write-Output '=== zmem build ==='
     if ($buildOutput) { Write-Output $buildOutput }
     Write-Output ("exit: {0}" -f $buildExit)
-    if ($buildExit -ne 0) { throw 'mem build failed' }
+    if ($buildExit -ne 0) { throw 'zmem build failed' }
 
-    $initRaw = (& $memExe --home $memoryHome --json init 2>&1 | Out-String).Trim()
-    Write-Output '=== mem init ==='
+    $initRaw = (& $zmemExe --home $zmemHome --json init 2>&1 | Out-String).Trim()
+    Write-Output '=== zmem init ==='
     Write-Output $initRaw
-    if ($LASTEXITCODE -ne 0) { throw 'mem init failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'zmem init failed' }
     $init = $initRaw | ConvertFrom-Json
     $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
     $mainToken = [string]$runtime.agents.main
@@ -285,10 +285,10 @@ try {
     Write-Utf8NoBom -Path $runtimePath -Text ($runtime | ConvertTo-Json -Depth 10)
     Write-Output ("reserved daemon addr: {0}" -f $runtime.addr)
 
-    $startRaw = (& $memExe --home $memoryHome --json daemon start 2>&1 | Out-String).Trim()
-    Write-Output '=== mem daemon start ==='
+    $startRaw = (& $zmemExe --home $zmemHome --json daemon start 2>&1 | Out-String).Trim()
+    Write-Output '=== zmem daemon start ==='
     Write-Output $startRaw
-    if ($LASTEXITCODE -ne 0) { throw 'mem daemon start failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'zmem daemon start failed' }
     $daemonStarted = $true
     $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
     $script:baseUrl = 'http://' + [string]$runtime.addr
@@ -349,7 +349,7 @@ try {
     [Environment]::SetEnvironmentVariable('XDG_DATA_HOME', $dataHome, 'Process')
     [Environment]::SetEnvironmentVariable('XDG_CACHE_HOME', $cacheHome, 'Process')
     [Environment]::SetEnvironmentVariable('XDG_STATE_HOME', $stateHome, 'Process')
-    [Environment]::SetEnvironmentVariable('MEMORY_HOME', $memoryHome, 'Process')
+    [Environment]::SetEnvironmentVariable('MEMORY_HOME', $zmemHome, 'Process')
     [Environment]::SetEnvironmentVariable('OPENCODE_CONFIG', $configFile, 'Process')
     [Environment]::SetEnvironmentVariable('OPENCODE_CONFIG_CONTENT', $null, 'Process')
     [Environment]::SetEnvironmentVariable('OPENCODE_VERSION', $null, 'Process')
@@ -367,8 +367,8 @@ try {
     $nonce = 'OCSMOKE' + (Get-RandomHex 6).ToUpperInvariant()
     $mainContent = "The build agent records the OpenCode smoke marker $nonce for the main identity."
     $generalContent = "The general agent records the OpenCode smoke marker $nonce for the subagent identity."
-    $mainPrompt = "Call the memory_add tool exactly once with content '$mainContent' and type 'tool'. Do not call any other tool. After the tool returns, reply with exactly MAIN_DONE."
-    $generalPrompt = "Call the memory_add tool exactly once with content '$generalContent' and type 'tool'. Do not call any other tool. After the tool returns, reply with exactly GENERAL_DONE."
+    $mainPrompt = "Call the zmem_add tool exactly once with content '$mainContent' and type 'tool'. Do not call any other tool. After the tool returns, reply with exactly MAIN_DONE."
+    $generalPrompt = "Call the zmem_add tool exactly once with content '$generalContent' and type 'tool'. Do not call any other tool. After the tool returns, reply with exactly GENERAL_DONE."
 
     $mainRun = Invoke-OpenCodeRun -Label 'main' -Agent 'build' -Prompt $mainPrompt
     Write-OpenCodeRun -Run $mainRun
@@ -389,9 +389,9 @@ try {
     if ($probe.contextAgent -ne $true) { throw 'probe contextAgent is not true' }
     if ($probe.chatMessageAgent -ne $true) { throw 'probe chatMessageAgent is not true' }
     $probeHome = [System.IO.Path]::GetFullPath([string]$probe.home).TrimEnd('\')
-    $expectedHome = [System.IO.Path]::GetFullPath($memoryHome).TrimEnd('\')
+    $expectedHome = [System.IO.Path]::GetFullPath($zmemHome).TrimEnd('\')
     if ($probeHome -ne $expectedHome) {
-        throw ("probe home is '{0}', expected '{1}'" -f $probe.home, $memoryHome)
+        throw ("probe home is '{0}', expected '{1}'" -f $probe.home, $zmemHome)
     }
 
     Write-Output '=== atoms ==='
@@ -466,7 +466,7 @@ try {
         pluginApiVersion = [string]$probe.pluginApiVersion
         opencodeVersion = ((& $opencodeExe --version 2>&1 | Out-String).Trim())
         tempRoot = $tempRoot
-        memoryHome = $memoryHome
+        memoryHome = $zmemHome
         project = $projectDir
         daemonAddr = [string]$runtime.addr
         daemonAgents = @(
@@ -519,9 +519,9 @@ try {
     }
     throw
 } finally {
-    if ($daemonStarted -and (Test-Path -LiteralPath $memExe)) {
+    if ($daemonStarted -and (Test-Path -LiteralPath $zmemExe)) {
         try {
-            $null = (& $memExe --home $memoryHome --json daemon stop 2>&1 | Out-String)
+            $null = (& $zmemExe --home $zmemHome --json daemon stop 2>&1 | Out-String)
         } catch {
             Write-Output ("daemon stop failed: {0}" -f $_.Exception.Message)
         }

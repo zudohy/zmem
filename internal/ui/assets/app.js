@@ -144,7 +144,7 @@
       renderAll();
     } catch (error) {
       setDaemonState(false);
-      showToast("无法连接记忆服务。请先运行：mem daemon start");
+      showToast("无法连接记忆服务。请先运行：zmem daemon start");
       renderAll();
     } finally {
       setLoading(false);

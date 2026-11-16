@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // atomAccess is the kind of access an atom operation requires.

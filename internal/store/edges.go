@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Edge store errors. Callers match these with errors.Is.

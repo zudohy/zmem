@@ -1,12 +1,12 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Runs the memory-core security audit gates.
+    Runs the zmem security audit gates.
 
 .DESCRIPTION
     Verifies the exact dependency allowlist (read-only), the security test
     package, token binding, redaction, context fencing, an offline CLI flow in a
-    temporary MEM_HOME, a .mem secret scan, and the repository Go gates.
+    temporary ZMEM_HOME, a .mem secret scan, and the repository Go gates.
 
     deps.allow is only read. The script never regenerates or rewrites it. A
     mismatch fails with a line diff. Temporary homes, exports, and any daemon
@@ -55,10 +55,10 @@ if (-not (Test-Path -LiteralPath $script:GofmtExe)) {
     throw "gofmt executable not found beside $script:GoExe"
 }
 
-$script:TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('memory-core-security-' + [guid]::NewGuid().ToString('N'))
+$script:TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('zmem-security-' + [guid]::NewGuid().ToString('N'))
 $script:MemoryHome = Join-Path $script:TempRoot 'home'
 $script:ExportPath = Join-Path $script:TempRoot 'audit.mem'
-$script:MemExe = Join-Path $script:TempRoot 'mem.exe'
+$script:ZmemExe = Join-Path $script:TempRoot 'zmem.exe'
 $script:Checks = New-Object System.Collections.Generic.List[string]
 $script:SavedEnv = @{}
 
@@ -89,9 +89,9 @@ function Invoke-Go {
 
 function Invoke-Mem {
     param([string[]]$MemArgs)
-    $output = & $script:MemExe @MemArgs 2>&1
+    $output = & $script:ZmemExe @MemArgs 2>&1
     if ($LASTEXITCODE -ne 0) {
-        throw "mem $($MemArgs -join ' ') failed (exit $LASTEXITCODE): $($output -join ' ')"
+        throw "zmem $($MemArgs -join ' ') failed (exit $LASTEXITCODE): $($output -join ' ')"
     }
     return $output
 }
@@ -178,20 +178,20 @@ function Test-ArchiveSecretScan {
 }
 
 function Invoke-OfflineCLIFlow {
-    Write-Host '==> offline CLI flow in a temporary MEM_HOME'
+    Write-Host '==> offline CLI flow in a temporary ZMEM_HOME'
     Save-EnvVar 'HTTP_PROXY'
     Save-EnvVar 'HTTPS_PROXY'
     Save-EnvVar 'ALL_PROXY'
     Save-EnvVar 'NO_PROXY'
     Save-EnvVar 'no_proxy'
-    Save-EnvVar 'MEM_HOME'
+    Save-EnvVar 'ZMEM_HOME'
 
     $env:HTTP_PROXY = 'http://127.0.0.1:1'
     $env:HTTPS_PROXY = 'http://127.0.0.1:1'
     $env:ALL_PROXY = 'http://127.0.0.1:1'
     $env:NO_PROXY = '127.0.0.1,localhost'
     $env:no_proxy = '127.0.0.1,localhost'
-    $env:MEM_HOME = $script:MemoryHome
+    $env:ZMEM_HOME = $script:MemoryHome
 
     try {
         $init = Invoke-Mem @('--home', $script:MemoryHome, 'init')
@@ -200,19 +200,19 @@ function Invoke-OfflineCLIFlow {
         $add = Invoke-Mem @('--home', $script:MemoryHome, 'add', 'Alice prefers the cobalt lantern for offline work', '--json')
         $created = ($add -join "`n") | ConvertFrom-Json
         if (-not $created.atoms -or $created.atoms.Count -lt 1) {
-            throw "mem add did not create an atom: $($add -join ' ')"
+            throw "zmem add did not create an atom: $($add -join ' ')"
         }
 
         $secretAdd = Invoke-Mem @('--home', $script:MemoryHome, 'add', 'Deploy key AKIAIOSFODNN7EXAMPLE for the audit fixture', '--json')
         $secretDoc = ($secretAdd -join "`n") | ConvertFrom-Json
         if (-not $secretDoc.source_event_id) {
-            throw "mem add did not create a source event: $($secretAdd -join ' ')"
+            throw "zmem add did not create a source event: $($secretAdd -join ' ')"
         }
 
         $search = Invoke-Mem @('--home', $script:MemoryHome, 'search', 'cobalt', '--json')
         $searchDoc = ($search -join "`n") | ConvertFrom-Json
         if (-not $searchDoc.hits -or $searchDoc.hits.Count -lt 1) {
-            throw "mem search returned no hits: $($search -join ' ')"
+            throw "zmem search returned no hits: $($search -join ' ')"
         }
 
         $export = Invoke-Mem @('--home', $script:MemoryHome, 'export', $script:ExportPath, '--json')
@@ -221,15 +221,15 @@ function Invoke-OfflineCLIFlow {
         $doctorHuman = (Invoke-Mem @('--home', $script:MemoryHome, 'doctor')) -join "`n"
         Write-Host $doctorHuman
         if ($doctorHuman -notmatch 'plaintext') {
-            throw 'mem doctor human output does not mention plaintext'
+            throw 'zmem doctor human output does not mention plaintext'
         }
         $doctorJSONRaw = Invoke-Mem @('--home', $script:MemoryHome, 'doctor', '--json')
         $doctorJSON = ($doctorJSONRaw -join "`n") | ConvertFrom-Json
         if ($doctorJSON.warning -notmatch 'plaintext') {
-            throw 'mem doctor --json warning is missing plaintext'
+            throw 'zmem doctor --json warning is missing plaintext'
         }
         if ($doctorJSON.encryption_at_rest -ne $false) {
-            throw 'mem doctor --json encryption_at_rest is not false'
+            throw 'zmem doctor --json encryption_at_rest is not false'
         }
         $script:Checks.Add('offline init/add/search/export/doctor')
     } finally {
@@ -238,7 +238,7 @@ function Invoke-OfflineCLIFlow {
         Restore-EnvVar 'ALL_PROXY'
         Restore-EnvVar 'NO_PROXY'
         Restore-EnvVar 'no_proxy'
-        Restore-EnvVar 'MEM_HOME'
+        Restore-EnvVar 'ZMEM_HOME'
     }
 }
 
@@ -255,12 +255,12 @@ try {
         Invoke-Go @('test', './internal/retrieval', '-run', 'TestContextAssembly', '-count=1') 'context fencing'
 
         Write-Host '==> build mem'
-        & $script:GoExe build -o $script:MemExe ./cmd/mem
+        & $script:GoExe build -o $script:ZmemExe ./cmd/zmem
         if ($LASTEXITCODE -ne 0) {
-            throw "build mem failed (exit $LASTEXITCODE)"
+            throw "build zmem failed (exit $LASTEXITCODE)"
         }
         $env:PATH = "$($script:TempRoot);$env:PATH"
-        $script:Checks.Add('build mem')
+        $script:Checks.Add('build zmem')
 
         Invoke-OfflineCLIFlow
         Test-ArchiveSecretScan
@@ -289,7 +289,7 @@ try {
 } finally {
     if (Test-Path -LiteralPath $script:MemoryHome) {
         try {
-            & $script:MemExe --home $script:MemoryHome daemon stop *> $null
+            & $script:ZmemExe --home $script:MemoryHome daemon stop *> $null
         } catch {
         }
     }

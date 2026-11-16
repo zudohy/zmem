@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // Integration test environment. TestDaemonProcess is the child process that
@@ -67,7 +67,7 @@ func runDaemonHelper() error {
 		return errors.New("MEM_DAEMON_HOME is empty")
 	}
 
-	st, err := store.Open(filepath.Join(home, "memory.db"))
+	st, err := store.Open(filepath.Join(home, "zmem.db"))
 	if err != nil {
 		return err
 	}
@@ -341,13 +341,13 @@ func runHelperToExit(t *testing.T, home string) helperResult {
 // ---------- fixtures ----------
 
 // seedHome creates a home directory with the default namespace, the main agent,
-// and a runtime.json token map, matching the layout mem init produces.
+// and a runtime.json token map, matching the layout zmem init produces.
 func seedHome(t *testing.T) string {
 	t.Helper()
 	t.Setenv("MEMORY_LLM_ALWAYS", "false")
 	home := t.TempDir()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(home, "memory.db"))
+	st, err := store.Open(filepath.Join(home, "zmem.db"))
 	if err != nil {
 		t.Fatalf("open seed store: %v", err)
 	}
@@ -794,7 +794,7 @@ func testIntegrationRestartRecovery(t *testing.T) {
 func seedIntegrationAtom(t *testing.T, home, id, text string) string {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(home, "memory.db"))
+	st, err := store.Open(filepath.Join(home, "zmem.db"))
 	if err != nil {
 		t.Fatalf("open seed store: %v", err)
 	}
@@ -834,7 +834,7 @@ func verifyRecoveredDatabase(t *testing.T, home, durableAtomID, durableEventID, 
 	t.Helper()
 
 	ctx := context.Background()
-	dbPath := filepath.Join(home, "memory.db")
+	dbPath := filepath.Join(home, "zmem.db")
 	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("reopen store after force kill: %v", err)
@@ -913,7 +913,7 @@ func testIntegrationLockContention(t *testing.T) {
 	base := d.baseURL()
 	ctx := context.Background()
 
-	parent, err := store.Open(filepath.Join(home, "memory.db"))
+	parent, err := store.Open(filepath.Join(home, "zmem.db"))
 	if err != nil {
 		t.Fatalf("open parent store: %v", err)
 	}
@@ -974,11 +974,11 @@ func testIntegrationLockContention(t *testing.T) {
 	}
 }
 
-// testIntegrationCorruptDatabase proves a garbage memory.db fails the child
+// testIntegrationCorruptDatabase proves a garbage zmem.db fails the child
 // process quickly with a classified, actionable error instead of hanging.
 func testIntegrationCorruptDatabase(t *testing.T) {
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "memory.db"),
+	if err := os.WriteFile(filepath.Join(home, "zmem.db"),
 		[]byte("this file is not a SQLite database"), 0o600); err != nil {
 		t.Fatalf("write corrupt database: %v", err)
 	}
@@ -1007,7 +1007,7 @@ func testIntegrationFailedMigration(t *testing.T) {
 	home := t.TempDir()
 	ctx := context.Background()
 
-	st, err := store.Open(filepath.Join(home, "memory.db"))
+	st, err := store.Open(filepath.Join(home, "zmem.db"))
 	if err != nil {
 		t.Fatalf("create valid database: %v", err)
 	}

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/daemon"
-	"memory-core/internal/store"
+	"zmem/internal/daemon"
+	"zmem/internal/store"
 )
 
 const (
@@ -41,7 +41,7 @@ func TestColdStartP95(t *testing.T) {
 
 	durations := make([]time.Duration, 0, coldStartIterations)
 	for iteration := 0; iteration < coldStartIterations; iteration++ {
-		path := filepath.Join(t.TempDir(), "memory.db")
+		path := filepath.Join(t.TempDir(), "zmem.db")
 		elapsed, err := coldHealthProbe(client, path)
 		if err != nil {
 			t.Fatalf("cold start iteration %d: %v", iteration, err)

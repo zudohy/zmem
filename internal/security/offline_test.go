@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // TestOfflineLocalFlow sets dead proxies and proves the loopback admission,

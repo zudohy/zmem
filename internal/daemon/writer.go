@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"memory-core/internal/store"
+	"zmem/internal/store"
 )
 
 // Default writer queue limits. They are applied when the corresponding

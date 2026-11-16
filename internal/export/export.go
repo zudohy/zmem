@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/store"
+	"zmem/internal/store"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 	// manifestFileName is the always-present manifest entry.
 	manifestFileName = "manifest.json"
 	// databaseFileName is the single database entry in a format-1 archive.
-	databaseFileName = "memory.db"
+	databaseFileName = "zmem.db"
 	// archiveTempSuffix is appended to the destination while it is written.
 	archiveTempSuffix = ".tmp"
 )
@@ -71,7 +71,7 @@ var renameArchive = os.Rename
 //
 // An existing dest is refused unless opts.Force. The database is snapshotted
 // into a temp directory beside dest with VACUUM INTO, inspected for integrity,
-// counted, and hashed; manifest.json and memory.db are then written to
+// counted, and hashed; manifest.json and zmem.db are then written to
 // <dest>.tmp as a zip, fsynced, and renamed into place. Every error path removes
 // the temp archive and the temp directory, so dest is either the old archive or
 // a complete new one.

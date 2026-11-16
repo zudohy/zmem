@@ -1,4 +1,4 @@
-# memory-core 记忆生命周期与遗忘曲线
+# zmem 记忆生命周期与遗忘曲线
 
 本文描述当前代码的真实行为，不是理想化的“AI 会自动忘记”模型。
 
@@ -196,10 +196,10 @@ atom_links.type = contradicts
 `prune` 不是 daemon 自动定时任务，需要手动执行或由外部调度器执行：
 
 ```powershell
-mem prune
-mem prune --days 90
-mem prune --max-atoms 5000
-mem prune --purge-after 30
+zmem prune
+zmem prune --days 90
+zmem prune --max-atoms 5000
+zmem prune --purge-after 30
 ```
 
 规则：
@@ -227,7 +227,7 @@ mem prune --purge-after 30
 - `decay` 只影响检索排序，不影响是否删除；
 - 当前 `/v1/context` 不更新 `access_count`，所以默认数据上的 decay 基本是中性值。
 
-![memory-core 遗忘曲线](memory-forgetting-curve.svg)
+![zmem 遗忘曲线](memory-forgetting-curve.svg)
 
 图中：
 

@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
-	"memory-core/internal/config"
-	"memory-core/internal/domain"
-	"memory-core/internal/export"
-	"memory-core/internal/pipeline"
-	"memory-core/internal/retrieval"
-	"memory-core/internal/store"
+	"zmem/internal/config"
+	"zmem/internal/domain"
+	"zmem/internal/export"
+	"zmem/internal/pipeline"
+	"zmem/internal/retrieval"
+	"zmem/internal/store"
 )
 
 // cmdAdd ingests text through the full write pipeline. With a healthy daemon it
@@ -655,7 +655,7 @@ func admissionFailure(err error) error {
 	case errors.Is(err, pipeline.ErrInvalidSourceType):
 		return failf("invalid_type", "type is not a supported source type")
 	case errors.Is(err, pipeline.ErrInvalidNamespace):
-		return failf("invalid_namespace", "namespace is not available; run mem init")
+		return failf("invalid_namespace", "namespace is not available; run zmem init")
 	default:
 		return err
 	}

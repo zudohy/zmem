@@ -17,8 +17,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // Default admission bounds. A source event must carry at least this many runes

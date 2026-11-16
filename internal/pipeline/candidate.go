@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 type EntityResolver interface {

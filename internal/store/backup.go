@@ -47,7 +47,7 @@ func vacuumInto(ctx context.Context, db *sql.DB, target string) error {
 }
 
 // backupCorruptSet copies the raw database files aside before the migration
-// refuses to run. memory.db, memory.db-wal, and memory.db-shm are copied
+// refuses to run. zmem.db, zmem.db-wal, and zmem.db-shm are copied
 // together so the backup set is consistent; missing sidecars are skipped.
 func backupCorruptSet(path, detail string) (string, error) {
 	dir := fmt.Sprintf("%s.bak-corrupt-%s", path, backupTimestamp())

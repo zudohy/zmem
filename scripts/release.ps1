@@ -4,7 +4,7 @@
     Builds the release matrix, the plugin tarball, and dist/checksums.txt.
 
 .DESCRIPTION
-    Cross-compiles the single mem binary for windows/linux/darwin on amd64 and
+    Cross-compiles the single zmem binary for windows/linux/darwin on amd64 and
     arm64 with CGO_ENABLED=0, stamps version/commit/date through ldflags, packs
     the OpenCode plugin with bun, and writes SHA-256 checksums for every
     artifact. Any failed build or missing artifact aborts the script.
@@ -86,12 +86,12 @@ try {
     New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 
     $targets = @(
-        [pscustomobject]@{ GOOS = 'windows'; GOARCH = 'amd64'; File = 'mem-windows-amd64.exe' }
-        [pscustomobject]@{ GOOS = 'windows'; GOARCH = 'arm64'; File = 'mem-windows-arm64.exe' }
-        [pscustomobject]@{ GOOS = 'linux';   GOARCH = 'amd64'; File = 'mem-linux-amd64' }
-        [pscustomobject]@{ GOOS = 'linux';   GOARCH = 'arm64'; File = 'mem-linux-arm64' }
-        [pscustomobject]@{ GOOS = 'darwin';  GOARCH = 'amd64'; File = 'mem-darwin-amd64' }
-        [pscustomobject]@{ GOOS = 'darwin';  GOARCH = 'arm64'; File = 'mem-darwin-arm64' }
+        [pscustomobject]@{ GOOS = 'windows'; GOARCH = 'amd64'; File = 'zmem-windows-amd64.exe' }
+        [pscustomobject]@{ GOOS = 'windows'; GOARCH = 'arm64'; File = 'zmem-windows-arm64.exe' }
+        [pscustomobject]@{ GOOS = 'linux';   GOARCH = 'amd64'; File = 'zmem-linux-amd64' }
+        [pscustomobject]@{ GOOS = 'linux';   GOARCH = 'arm64'; File = 'zmem-linux-arm64' }
+        [pscustomobject]@{ GOOS = 'darwin';  GOARCH = 'amd64'; File = 'zmem-darwin-amd64' }
+        [pscustomobject]@{ GOOS = 'darwin';  GOARCH = 'arm64'; File = 'zmem-darwin-arm64' }
     )
 
     $ldflags = "-s -w -X main.version=$Version -X main.commit=$commit -X main.date=$buildDate"
@@ -105,7 +105,7 @@ try {
         $env:GOARCH = $target.GOARCH
 
         Write-Host "building $($target.File) ($($target.GOOS)/$($target.GOARCH), version $Version)"
-        & go build -trimpath -buildvcs=true -ldflags $ldflags -o $outPath ./cmd/mem
+        & go build -trimpath -buildvcs=true -ldflags $ldflags -o $outPath ./cmd/zmem
         if ($LASTEXITCODE -ne 0) {
             throw "go build failed for $($target.GOOS)/$($target.GOARCH) with exit code $LASTEXITCODE"
         }
@@ -191,7 +191,7 @@ try {
         }
     }
 
-    $binaryCount = @(Get-ChildItem -LiteralPath $outputRoot -Filter 'mem-*' -File).Count
+    $binaryCount = @(Get-ChildItem -LiteralPath $outputRoot -Filter 'zmem-*' -File).Count
     if ($binaryCount -ne 6) {
         throw "expected 6 binaries, found $binaryCount"
     }
@@ -199,7 +199,7 @@ try {
     $hostOS = (& go env GOHOSTOS | Out-String).Trim()
     $hostArch = (& go env GOHOSTARCH | Out-String).Trim()
     $hostExt = if ($hostOS -eq 'windows') { '.exe' } else { '' }
-    $hostBinary = Join-Path $outputRoot "mem-$hostOS-$hostArch$hostExt"
+    $hostBinary = Join-Path $outputRoot "zmem-$hostOS-$hostArch$hostExt"
     if (Test-Path -LiteralPath $hostBinary) {
         $versionOutput = (& $hostBinary --version 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0) {

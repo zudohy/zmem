@@ -1,7 +1,7 @@
 # Privacy note
 
-This note describes what memory-core stores, where it goes, and what it does not
-protect. It applies to `mem` v1 and the bundled OpenCode plugin.
+This note describes what zmem stores, where it goes, and what it does not
+protect. It applies to `zmem` v1 and the bundled OpenCode plugin.
 
 ## Plaintext at rest
 
@@ -38,7 +38,7 @@ There is no cloud sync in v1.
 
 ## No telemetry
 
-memory-core does not send telemetry, analytics, crash reports, usage counters,
+zmem does not send telemetry, analytics, crash reports, usage counters,
 or diagnostic data to the project or to a third party. There is no telemetry
 endpoint to disable. The daemon log stays in the home directory and is written
 only for local debugging.
@@ -54,7 +54,7 @@ The home directory can contain:
 - entities, edges, atom links, audit events, jobs, namespaces, agents, and
   shares
 - `runtime.json` with plaintext agent tokens
-- `daemon.log`, `daemon.pid`, and `mem.lock`
+- `daemon.log`, `daemon.pid`, and `zmem.lock`
 - `.mem` exports, migration backups, and import backups
 - `plugin-probe.json` written by the OpenCode plugin
 
@@ -98,9 +98,9 @@ export.
 
 Exports are full database snapshots. A `.mem` archive can include active,
 deleted, and expired atoms, source events, audit events, and agent token
-hashes. Migration backups (`memory.db.bak-*`), corrupt backups
-(`memory.db.bak-corrupt-*`), and import backups
-(`memory.db.bak-<timestamp>`) are also full copies.
+hashes. Migration backups (`zmem.db.bak-*`), corrupt backups
+(`zmem.db.bak-corrupt-*`), and import backups
+(`zmem.db.bak-<timestamp>`) are also full copies.
 
 To remove data physically:
 
@@ -109,7 +109,7 @@ To remove data physically:
    does not contain the rows.
 3. Remove every export and backup that holds the old data.
 4. Rotate agent tokens if `runtime.json` or a backup was exposed.
-5. Run `mem doctor` on the replacement and verify the result.
+5. Run `zmem doctor` on the replacement and verify the result.
 
 There is no per-atom secure erase and no guarantee that deleted pages are
 overwritten inside the SQLite file.
@@ -125,7 +125,7 @@ The daemon accepts only loopback connections and rejects a request that names a
 different actor than the token. Visibility is private, namespace, or global,
 and shares can grant read or write access to one atom for one agent. New atoms
 default to `namespace`; a client can request `private` (owner only until a share
-is granted) or `global` through `mem add --visibility`, `POST /v1/atoms`, or the
+is granted) or `global` through `zmem add --visibility`, `POST /v1/atoms`, or the
 plugin. Those rules limit accidental sharing between agents. They do not protect
 against a local user or process that can read the database directly.
 

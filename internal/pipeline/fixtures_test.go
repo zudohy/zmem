@@ -1,6 +1,6 @@
 package pipeline
 
-import "memory-core/internal/domain"
+import "zmem/internal/domain"
 
 var (
 	aliceEntity     = domain.EntityRef{ID: "ent-alice", Name: "Alice", Type: domain.EntityPerson}

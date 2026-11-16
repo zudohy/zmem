@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"strings"
 
-	"memory-core/internal/ui"
+	"zmem/internal/ui"
 )
 
 const defaultUIAddr = "127.0.0.1:7718"
 
-// cmdUI serves the read-only Memory Inspector. It is intentionally a local
+// cmdUI serves the read-only zmem Inspector. It is intentionally a local
 // companion to the daemon: the browser never receives the bearer token, and
 // every data request is proxied through this process.
 func cmdUI(a *app, args []string) error {
@@ -36,15 +36,15 @@ func cmdUI(a *app, args []string) error {
 		return err
 	}
 	if !hasRuntime {
-		return failf("daemon_not_started", "memory home is not initialized; run mem init and mem daemon start")
+		return failf("daemon_not_started", "memory home is not initialized; run zmem init and zmem daemon start")
 	}
 	baseURL := runtimeBaseURL(cfg)
 	if !healthy(baseURL) {
-		return failf("daemon_not_started", "memory daemon is not running; run mem daemon start")
+		return failf("daemon_not_started", "memory daemon is not running; run zmem daemon start")
 	}
 	token := strings.TrimSpace(cfg.Agents[defaultAgent])
 	if token == "" {
-		return failf("runtime_invalid", "runtime.json has no token for agent %s; re-run mem init", defaultAgent)
+		return failf("runtime_invalid", "runtime.json has no token for agent %s; re-run zmem init", defaultAgent)
 	}
 
 	handler, err := ui.NewServer(baseURL, token)
@@ -55,7 +55,7 @@ func cmdUI(a *app, args []string) error {
 	if err != nil {
 		return failf("ui_failed", "cannot listen on %s: %v", addr, err)
 	}
-	fmt.Fprintf(a.stdout, "Memory Inspector: http://%s\n", listener.Addr().String())
+	fmt.Fprintf(a.stdout, "zmem Inspector: http://%s\n", listener.Addr().String())
 	if err := http.Serve(listener, handler); err != nil {
 		return failf("ui_failed", "%v", err)
 	}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Atom store errors. Callers match these with errors.Is; the domain validation

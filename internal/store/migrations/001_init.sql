@@ -1,4 +1,4 @@
--- Migration 001: initial memory-core schema.
+-- Migration 001: initial zmem schema.
 --
 -- Conventions used by every table:
 --   * IDs and hashes are opaque TEXT values.

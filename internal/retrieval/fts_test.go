@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // ftsTestBase is the fixed evaluation instant for validity and expiry cases.

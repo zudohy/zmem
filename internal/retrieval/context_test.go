@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // contextTestAtom builds a minimal atom for assembly tests.

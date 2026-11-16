@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // DefaultTerminalJobRetentionDays is the age after which a done, failed, or

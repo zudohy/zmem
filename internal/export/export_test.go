@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/store"
+	"zmem/internal/store"
 )
 
 func TestRoundTrip(t *testing.T) {
@@ -44,7 +44,7 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("schema_version = %d, want %d", m.SchemaVersion, store.SchemaVersion)
 		}
 		if len(m.Files) != 1 {
-			t.Fatalf("manifest files = %+v, want exactly memory.db", m.Files)
+			t.Fatalf("manifest files = %+v, want exactly zmem.db", m.Files)
 		}
 		file := m.Files[0]
 		if file.Name != databaseFileName {

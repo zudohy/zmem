@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/retrieval"
-	"memory-core/internal/store"
+	"zmem/internal/retrieval"
+	"zmem/internal/store"
 )
 
 const (
@@ -105,7 +105,7 @@ func TestSearchP95(t *testing.T) {
 
 func openBenchStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.Open(filepath.Join(t.TempDir(), "memory.db"))
+	s, err := store.Open(filepath.Join(t.TempDir(), "zmem.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // TestValidateAtomicity covers the eight atomicity rules: a valid batch passes,

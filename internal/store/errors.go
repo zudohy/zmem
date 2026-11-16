@@ -126,7 +126,7 @@ func (e *IntegrityError) Unwrap() []error {
 }
 
 // CorruptDatabaseError reports that the database failed its pre-migration
-// integrity check. BackupDir holds a consistent copy of memory.db plus its
+// integrity check. BackupDir holds a consistent copy of zmem.db plus its
 // -wal and -shm sidecars when those files existed.
 type CorruptDatabaseError struct {
 	Path      string

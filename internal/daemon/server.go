@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"memory-core/internal/store"
+	"zmem/internal/store"
 )
 
 // Handler returns the complete HTTP handler, including authentication, actor

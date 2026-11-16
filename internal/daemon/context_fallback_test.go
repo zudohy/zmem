@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 func TestContextFallsBackWhenOversizedHitsAreDropped(t *testing.T) {

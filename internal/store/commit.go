@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // AtomCommitResult reports the outcome of one CommitAtom call. Atom is always

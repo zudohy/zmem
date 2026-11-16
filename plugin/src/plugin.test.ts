@@ -17,7 +17,7 @@ import {
 } from "./probe";
 import { readRuntime } from "./runtime";
 import {
-  createMemoryCoreServerPlugin,
+  createZmemServerPlugin,
   type V2ToolRegistration,
 } from "./server";
 import { tools } from "./tools";
@@ -38,21 +38,21 @@ interface RecordedRequest {
   body: string;
 }
 
-const originalMemHome = process.env.MEM_HOME;
+const originalZmemHome = process.env.ZMEM_HOME;
 const originalMemoryHome = process.env.MEMORY_HOME;
 const originalProbePath = process.env.MEMORY_PROBE_PATH;
 const originalHostVersion = process.env.OPENCODE_VERSION;
 const originalConfigPath = process.env.OPENCODE_CONFIG;
 
-// MEM_HOME takes precedence in memoryHome, so keep the ambient value out of
+// ZMEM_HOME takes precedence in memoryHome, so keep the ambient value out of
 // tests that exercise MEMORY_HOME and restore it after the suite.
-delete process.env.MEM_HOME;
+delete process.env.ZMEM_HOME;
 
 const homes: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 
 afterAll(() => {
-  restoreEnv("MEM_HOME", originalMemHome);
+  restoreEnv("ZMEM_HOME", originalZmemHome);
 });
 
 afterEach(async () => {
@@ -81,7 +81,7 @@ function restoreEnv(name: string, value: string | undefined): void {
 }
 
 function tempHome(): string {
-  const home = mkdtempSync(join(tmpdir(), "memory-core-plugin-"));
+  const home = mkdtempSync(join(tmpdir(), "zmem-plugin-"));
   homes.push(home);
   return home;
 }
@@ -251,9 +251,9 @@ function validate(
 
 describe("tool schemas", () => {
   test("accept documented valid arguments", () => {
-    expect(validate(tools.memory_add, { content: "hello" }).success).toBe(true);
+    expect(validate(tools.zmem_add, { content: "hello" }).success).toBe(true);
     expect(
-      validate(tools.memory_add, {
+      validate(tools.zmem_add, {
         content: "hello",
         type: "note",
         idempotency_key: "key-1",
@@ -262,35 +262,35 @@ describe("tool schemas", () => {
     ).toBe(true);
     for (const visibility of ["private", "namespace", "global"]) {
       expect(
-        validate(tools.memory_add, { content: "hello", visibility }).success,
+        validate(tools.zmem_add, { content: "hello", visibility }).success,
       ).toBe(true);
     }
-    expect(validate(tools.memory_search, { query: "hello" }).success).toBe(true);
-    expect(validate(tools.memory_get, { id: "atom-1" }).success).toBe(true);
-    expect(validate(tools.memory_list, {}).success).toBe(true);
+    expect(validate(tools.zmem_search, { query: "hello" }).success).toBe(true);
+    expect(validate(tools.zmem_get, { id: "atom-1" }).success).toBe(true);
+    expect(validate(tools.zmem_list, {}).success).toBe(true);
     expect(
-      validate(tools.memory_list, { limit: 5, include_inactive: true }).success,
+      validate(tools.zmem_list, { limit: 5, include_inactive: true }).success,
     ).toBe(true);
     expect(
-      validate(tools.memory_update, { id: "atom-1", status: "deleted" }).success,
+      validate(tools.zmem_update, { id: "atom-1", status: "deleted" }).success,
     ).toBe(true);
-    expect(validate(tools.memory_delete, { id: "atom-1" }).success).toBe(true);
+    expect(validate(tools.zmem_delete, { id: "atom-1" }).success).toBe(true);
   });
 
   test("reject invalid arguments", () => {
-    expect(validate(tools.memory_add, {}).success).toBe(false);
+    expect(validate(tools.zmem_add, {}).success).toBe(false);
     expect(
-      validate(tools.memory_add, { content: "hello", visibility: "secret" })
+      validate(tools.zmem_add, { content: "hello", visibility: "secret" })
         .success,
     ).toBe(false);
-    expect(validate(tools.memory_search, {}).success).toBe(false);
-    expect(validate(tools.memory_get, {}).success).toBe(false);
-    expect(validate(tools.memory_list, { limit: -1 }).success).toBe(false);
+    expect(validate(tools.zmem_search, {}).success).toBe(false);
+    expect(validate(tools.zmem_get, {}).success).toBe(false);
+    expect(validate(tools.zmem_list, { limit: -1 }).success).toBe(false);
     expect(
-      validate(tools.memory_update, { id: "atom-1", status: "superseded" })
+      validate(tools.zmem_update, { id: "atom-1", status: "superseded" })
         .success,
     ).toBe(false);
-    expect(validate(tools.memory_delete, {}).success).toBe(false);
+    expect(validate(tools.zmem_delete, {}).success).toBe(false);
   });
 });
 
@@ -303,7 +303,7 @@ describe("tools against a fake daemon", () => {
     const context = toolContext();
 
     const added = await callTool(
-      tools.memory_add,
+      tools.zmem_add,
       {
         content: "hello",
         type: "note",
@@ -338,7 +338,7 @@ describe("tools against a fake daemon", () => {
     });
 
     const searched = await callTool(
-      tools.memory_search,
+      tools.zmem_search,
       { query: "hello", limit: 3 },
       context,
     );
@@ -353,7 +353,7 @@ describe("tools against a fake daemon", () => {
     expect(JSON.parse(last.body)).toEqual({ query: "hello", limit: 3 });
 
     const fetched = await callTool(
-      tools.memory_get,
+      tools.zmem_get,
       { id: "atom/one" },
       context,
     );
@@ -364,7 +364,7 @@ describe("tools against a fake daemon", () => {
     expect(last.body).toBe("");
 
     const listed = await callTool(
-      tools.memory_list,
+      tools.zmem_list,
       { limit: 5, include_inactive: true },
       context,
     );
@@ -375,7 +375,7 @@ describe("tools against a fake daemon", () => {
     expect(last.search).toBe("?limit=5&include_inactive=true");
 
     const updated = await callTool(
-      tools.memory_update,
+      tools.zmem_update,
       { id: "atom/one", status: "deleted" },
       context,
     );
@@ -386,7 +386,7 @@ describe("tools against a fake daemon", () => {
     expect(JSON.parse(last.body)).toEqual({ status: "deleted" });
 
     const removed = await callTool(
-      tools.memory_delete,
+      tools.zmem_delete,
       { id: "atom/one" },
       context,
     );
@@ -396,7 +396,7 @@ describe("tools against a fake daemon", () => {
     expect(last.path).toBe("/v1/atoms/atom%2Fone");
   });
 
-  test("memory_add forwards visibility only when supplied", async () => {
+  test("zmem_add forwards visibility only when supplied", async () => {
     const home = tempHome();
     const daemon = startFakeDaemon();
     writeRuntime(home, daemon.addr, "token-visibility");
@@ -404,7 +404,7 @@ describe("tools against a fake daemon", () => {
     const context = toolContext();
 
     const privateAdd = await callTool(
-      tools.memory_add,
+      tools.zmem_add,
       { content: "private fact", visibility: "private" },
       context,
     );
@@ -415,7 +415,7 @@ describe("tools against a fake daemon", () => {
     });
 
     const defaultAdd = await callTool(
-      tools.memory_add,
+      tools.zmem_add,
       { content: "default fact" },
       context,
     );
@@ -433,9 +433,9 @@ describe("tools against a fake daemon", () => {
     process.env.MEMORY_HOME = home;
     const context = toolContext();
 
-    await callTool(tools.memory_list, {}, context);
+    await callTool(tools.zmem_list, {}, context);
     writeRuntime(home, second.addr, "token-second");
-    await callTool(tools.memory_list, {}, context);
+    await callTool(tools.zmem_list, {}, context);
 
     expect(first.requests).toHaveLength(1);
     expect(second.requests).toHaveLength(1);
@@ -454,7 +454,7 @@ describe("tools against a fake daemon", () => {
     );
     process.env.MEMORY_HOME = home;
 
-    const listed = await callTool(tools.memory_list, {}, toolContext());
+    const listed = await callTool(tools.zmem_list, {}, toolContext());
 
     expect(listed.ok).toBe(true);
     expect(daemon.requests).toHaveLength(1);
@@ -488,7 +488,7 @@ describe("tools against a fake daemon", () => {
     writeRuntime(home, daemon.addr, "", { worker: "worker-token" });
     process.env.MEMORY_HOME = home;
 
-    await callTool(tools.memory_list, {}, toolContext());
+    await callTool(tools.zmem_list, {}, toolContext());
 
     expect(daemon.requests).toHaveLength(1);
     expect(daemon.requests[0]!.authorization).toBe("Bearer worker-token");
@@ -504,14 +504,14 @@ describe("tools against a fake daemon", () => {
     });
     process.env.MEMORY_HOME = home;
 
-    await callTool(tools.memory_add, { content: "hello" }, toolContext("general"));
+    await callTool(tools.zmem_add, { content: "hello" }, toolContext("general"));
     expect(daemon.requests.at(-1)!.authorization).toBe("Bearer general-token");
 
-    await callTool(tools.memory_add, { content: "hello" }, toolContext("build"));
+    await callTool(tools.zmem_add, { content: "hello" }, toolContext("build"));
     expect(daemon.requests.at(-1)!.authorization).toBe("Bearer build-token");
 
     await callTool(
-      tools.memory_add,
+      tools.zmem_add,
       { content: "hello" },
       toolContext("unconfigured-agent"),
     );
@@ -529,7 +529,7 @@ describe("tools against a fake daemon", () => {
     process.env.MEMORY_HOME = home;
 
     const result = await callTool(
-      tools.memory_add,
+      tools.zmem_add,
       { content: "x" },
       toolContext(),
     );
@@ -553,7 +553,7 @@ describe("tools against a fake daemon", () => {
     process.env.MEMORY_HOME = home;
 
     const result = await callTool(
-      tools.memory_search,
+      tools.zmem_search,
       { query: "hello" },
       toolContext(),
     );
@@ -580,12 +580,12 @@ describe("tool failures", () => {
     const context = toolContext();
 
     const calls: Array<[AnyTool, unknown]> = [
-      [tools.memory_add, { content: "hello" }],
-      [tools.memory_search, { query: "hello" }],
-      [tools.memory_get, { id: "atom-1" }],
-      [tools.memory_list, {}],
-      [tools.memory_update, { id: "atom-1", status: "deleted" }],
-      [tools.memory_delete, { id: "atom-1" }],
+      [tools.zmem_add, { content: "hello" }],
+      [tools.zmem_search, { query: "hello" }],
+      [tools.zmem_get, { id: "atom-1" }],
+      [tools.zmem_list, {}],
+      [tools.zmem_update, { id: "atom-1", status: "deleted" }],
+      [tools.zmem_delete, { id: "atom-1" }],
     ];
 
     for (const [definition, args] of calls) {
@@ -606,7 +606,7 @@ describe("tool failures", () => {
     const missing = tempHome();
     process.env.MEMORY_HOME = missing;
     let result = await callTool(
-      tools.memory_search,
+      tools.zmem_search,
       { query: "hello" },
       context,
     );
@@ -615,7 +615,7 @@ describe("tool failures", () => {
     const malformed = tempHome();
     writeFileSync(join(malformed, "runtime.json"), "{", "utf8");
     process.env.MEMORY_HOME = malformed;
-    result = await callTool(tools.memory_search, { query: "hello" }, context);
+    result = await callTool(tools.zmem_search, { query: "hello" }, context);
     expect(result.error.code).toBe("runtime_unavailable");
 
     const noAddr = tempHome();
@@ -625,7 +625,7 @@ describe("tool failures", () => {
       "utf8",
     );
     process.env.MEMORY_HOME = noAddr;
-    result = await callTool(tools.memory_search, { query: "hello" }, context);
+    result = await callTool(tools.zmem_search, { query: "hello" }, context);
     expect(result.error.code).toBe("runtime_unavailable");
 
     const noToken = tempHome();
@@ -635,7 +635,7 @@ describe("tool failures", () => {
       "utf8",
     );
     process.env.MEMORY_HOME = noToken;
-    result = await callTool(tools.memory_search, { query: "hello" }, context);
+    result = await callTool(tools.zmem_search, { query: "hello" }, context);
     expect(result.error.code).toBe("runtime_unavailable");
   });
 });
@@ -706,12 +706,12 @@ describe("capability probe", () => {
     );
   });
 
-  test("MEM_HOME wins over MEMORY_HOME for the plugin home", () => {
+  test("ZMEM_HOME wins over MEMORY_HOME for the plugin home", () => {
     const primary = tempHome();
     const fallback = tempHome();
 
     const document = writeHostProbe("2.2.1", {
-      MEM_HOME: primary,
+      ZMEM_HOME: primary,
       MEMORY_HOME: fallback,
     });
 
@@ -730,12 +730,12 @@ describe("capability probe", () => {
 
     const hooks = await plugin.server({} as never);
     expect(Object.keys(hooks.tool ?? {}).sort()).toEqual([
-      "memory_add",
-      "memory_delete",
-      "memory_get",
-      "memory_list",
-      "memory_search",
-      "memory_update",
+      "zmem_add",
+      "zmem_delete",
+      "zmem_get",
+      "zmem_list",
+      "zmem_search",
+      "zmem_update",
     ]);
 
     const config = { plugins: ["C:/plugin"], model: "test/model" };
@@ -766,13 +766,13 @@ describe("V2 server plugin", () => {
     const configPath = join(home, "opencode.json");
     writeFileSync(
       configPath,
-      JSON.stringify({ plugins: ["C:/memory-core/plugin"] }),
+      JSON.stringify({ plugins: ["C:/zmem/plugin"] }),
       "utf8",
     );
     process.env.OPENCODE_CONFIG = configPath;
 
     const registered: V2ToolRegistration[] = [];
-    const plugin = createMemoryCoreServerPlugin();
+    const plugin = createZmemServerPlugin();
     await plugin.setup({
       app: { version: "2.2.1" },
       tool: {
@@ -787,20 +787,20 @@ describe("V2 server plugin", () => {
     });
 
     expect(registered.map((entry) => entry.name).sort()).toEqual([
-      "memory_add",
-      "memory_delete",
-      "memory_get",
-      "memory_list",
-      "memory_search",
-      "memory_update",
+      "zmem_add",
+      "zmem_delete",
+      "zmem_get",
+      "zmem_list",
+      "zmem_search",
+      "zmem_update",
     ]);
 
-    const add = registered.find((entry) => entry.name === "memory_add")!;
+    const add = registered.find((entry) => entry.name === "zmem_add")!;
     const added = await add.execute({ content: "hello" }, { agent: "general" });
     expect(JSON.parse(added.content)).toMatchObject({ ok: true });
     expect(daemon.requests.at(-1)!.authorization).toBe("Bearer general-token");
 
-    const search = registered.find((entry) => entry.name === "memory_search")!;
+    const search = registered.find((entry) => entry.name === "zmem_search")!;
     await search.execute({ query: "hello" }, { agent: "build" });
     expect(daemon.requests.at(-1)!.authorization).toBe("Bearer build-token");
 
@@ -818,14 +818,14 @@ describe("V2 server plugin", () => {
     const configPath = join(home, "opencode.json");
     writeFileSync(
       configPath,
-      JSON.stringify({ plugins: ["C:/memory-core/plugin"] }),
+      JSON.stringify({ plugins: ["C:/zmem/plugin"] }),
       "utf8",
     );
     process.env.OPENCODE_CONFIG = configPath;
 
     const registered: V2ToolRegistration[] = [];
     const hooks: string[] = [];
-    const plugin = createMemoryCoreServerPlugin();
+    const plugin = createZmemServerPlugin();
     const context = {
       app: { version: "2.2.1" },
       tool: {
@@ -853,12 +853,12 @@ describe("V2 server plugin", () => {
     await plugin.setup(context);
 
     expect(registered.map((entry) => entry.name).sort()).toEqual([
-      "memory_add",
-      "memory_delete",
-      "memory_get",
-      "memory_list",
-      "memory_search",
-      "memory_update",
+      "zmem_add",
+      "zmem_delete",
+      "zmem_get",
+      "zmem_list",
+      "zmem_search",
+      "zmem_update",
     ]);
     expect(hooks.sort()).toEqual([
       "session.compaction",
@@ -874,13 +874,13 @@ describe("V2 server plugin", () => {
     const configPath = join(home, "opencode.json");
     writeFileSync(
       configPath,
-      JSON.stringify({ plugins: ["C:/memory-core/plugin"] }),
+      JSON.stringify({ plugins: ["C:/zmem/plugin"] }),
       "utf8",
     );
     process.env.OPENCODE_CONFIG = configPath;
 
     const hooks: string[] = [];
-    const plugin = createMemoryCoreServerPlugin();
+    const plugin = createZmemServerPlugin();
     await plugin.setup({
       app: { version: "2.2.1" },
       tool: {

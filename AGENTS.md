@@ -5,12 +5,12 @@
 **Branch:** main
 
 ## OVERVIEW
-`memory-core` is a local-first memory service for coding agents: one Go binary `mem` carries the CLI, loopback/TLS daemon, REST API, MCP stdio bridge, write pipeline, retrieval, and SQLite store. The companion Bun/TypeScript plugin in `plugin/` adds OpenCode tools and capture/injection hooks. There is no second service runtime and no Postgres, Neo4j, Redis, Docker, telemetry, or cloud sync.
+`zmem` is a local-first memory service for coding agents: one Go binary `zmem` carries the CLI, loopback/TLS daemon, REST API, MCP stdio bridge, write pipeline, retrieval, and SQLite store. The companion Bun/TypeScript plugin in `plugin/` adds OpenCode tools and capture/injection hooks. There is no second service runtime and no Postgres, Neo4j, Redis, Docker, telemetry, or cloud sync.
 
 ## STRUCTURE
 ```
-memory-core/
-├── cmd/mem/          # 27-line binary entrypoint only
+zmem/
+├── cmd/zmem/          # 27-line binary entrypoint only
 ├── internal/
 │   ├── cli/          # command surface, daemon client, locks, home resolution
 │   ├── daemon/       # HTTP/TLS API, auth, tenancy, writer queue, handlers
@@ -32,12 +32,12 @@ memory-core/
 ├── testdata/         # empty (.gitkeep); fixtures are package-local
 └── Makefile          # wrappers only; not the real build system
 ```
-`dist/`, `plugin/node_modules/`, `.omo/`, and `mem.exe` are ignored build/local state.
+`dist/`, `plugin/node_modules/`, `.omo/`, and `zmem.exe` are ignored build/local state.
 
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Binary entry / CLI dispatch | `cmd/mem/main.go` -> `internal/cli/cli.go:Run` | `main` only warps version vars; real app root is `internal/cli` |
+| Binary entry / CLI dispatch | `cmd/zmem/main.go` -> `internal/cli/cli.go:Run` | `main` only warps version vars; real app root is `internal/cli` |
 | Add or change a CLI command | `internal/cli/commands.go`, `views.go` | register in `cli.go` command map; docs are executable |
 | REST routes / middleware | `internal/daemon/server.go` | `Handler` -> `serveHTTP` -> `route`; auth + spoof check first |
 | Endpoint handlers | `internal/daemon/handlers.go`, `pipeline_handlers.go`, `context_handlers.go`, `tenancy_handlers.go` | write endpoints go through `submitWrite` |
@@ -57,7 +57,7 @@ memory-core/
 
 | Symbol | Type | Location | Refs | Role |
 |--------|------|----------|------|------|
-| `main` | func | `cmd/mem/main.go` | n/a | binary entry |
+| `main` | func | `cmd/zmem/main.go` | n/a | binary entry |
 | `cli.Run` | func | `internal/cli/cli.go` | n/a | parse globals + dispatch commands |
 | `daemon.New` | func | `internal/daemon/config.go` | n/a | validate config, construct server |
 | `Server.Handler` / `serveHTTP` / `route` | methods | `internal/daemon/server.go` | n/a | HTTP entry and routing |
@@ -69,11 +69,11 @@ memory-core/
 | `HybridSearcher.Search` | method | `internal/retrieval/fusion.go` | n/a | FTS + entity RRF |
 | `ContextBuilder.Build` | method | `internal/retrieval/context.go` | n/a | budget, dedupe, untrusted fence |
 | `Lifecycle.Diff` / `Apply` | method | `internal/lifecycle/lifecycle.go` | n/a | re-extract from source event |
-| `memoryCoreServerPlugin.setup` | method | `plugin/src/server.ts` | n/a | V2 entry: hooks, then tools |
+| `zmemServerPlugin.setup` | method | `plugin/src/server.ts` | n/a | V2 entry: hooks, then tools |
 | `registerMemoryHooksV2` | func | `plugin/src/v2-hooks.ts` | n/a | session/tool hook registration |
 
 ## CONVENTIONS
-- Module is bare `memory-core`; Go directive is **1.26.0** even though README says 1.25+. Build with `CGO_ENABLED=0`; the only direct dependency is `modernc.org/sqlite`.
+- Module is bare `zmem`; Go directive is **1.26.0** even though README says 1.25+. Build with `CGO_ENABLED=0`; the only direct dependency is `modernc.org/sqlite`.
 - PowerShell 5.1 scripts are the build/release/verification source of truth. `Makefile` only wraps `bootstrap`, `build` (release), `check` (build+vet, no tests), and `clean`. There is no CI config.
 - Go tests are package-internal and standard-library-only. Use `t.Helper`, `t.TempDir`, `t.Cleanup`, table-driven `t.Run`; no `t.Parallel`, `t.Skip`, `time.Sleep`, or `-race` in documented gates. Perf gates are `Test*P95`, not Go benchmarks.
 - Real SQLite files live under `t.TempDir()`; HTTP tests use `httptest.NewServer(server.Handler())`; process-boundary tests re-exec the test binary with `-test.run=...` and an env gate.
@@ -83,7 +83,7 @@ memory-core/
 - Dependency changes must update `go.mod`, `go.sum`, and `deps.allow` in the same reviewed change. `deps.allow` is LF-only, trailing newline, exact `go list -m all` graph; checkers never regenerate it.
 
 ## ANTI-PATTERNS (THIS PROJECT)
-- Never write outside `Store.WithWriteTx`; never open `memory.db` directly while a healthy daemon owns it.
+- Never write outside `Store.WithWriteTx`; never open `zmem.db` directly while a healthy daemon owns it.
 - Never prune/delete `source_events` or `memory_events`; never hard-delete atom rows (purge is a content scrub that retains the row, source event, and audit events).
 - Never derive actor/agent/namespace from client body/query/header values; only the bearer token is identity.
 - Never allow a non-loopback bind without TLS; never disable certificate verification.
@@ -91,11 +91,11 @@ memory-core/
 - Never add a dependency without updating `deps.allow`; no Postgres/Neo4j/Qdrant/Redis/Docker/Kafka/telemetry/cloud.
 - Never inject `trust=tool`/`trust=external` text without the untrusted header and `> ` blockquote; never inject the same context block twice.
 - Never leave the V2 plugin tool-only or register hooks after `tool.transform`.
-- Never use fixed sleeps, skipped tests, or user real `MEM_HOME`/global OpenCode config in tests.
+- Never use fixed sleeps, skipped tests, or user real `ZMEM_HOME`/global OpenCode config in tests.
 - Never claim encryption at rest, cloud sync, or exhaustive test coverage.
 
 ## UNIQUE STYLES
-- One binary self-executes as daemon (`mem daemon`) and MCP (`mem mcp --stdio`); there is no separate daemon executable.
+- One binary self-executes as daemon (`zmem daemon`) and MCP (`zmem mcp --stdio`); there is no separate daemon executable.
 - `internal/config` is a naming trap: one 8-line constant, not configuration. Real config is `internal/daemon/config.go` + `internal/cli/home.go`.
 - `internal/bench` and `internal/security` are test-only packages under `internal/`.
 - The plugin is a polyglot subproject and is released separately as a Bun tarball.
@@ -105,7 +105,7 @@ memory-core/
 ```powershell
 $env:Path = "C:\Program Files\Go\bin;$env:Path"
 $env:CGO_ENABLED = '0'
-Set-Location D:\memory-stack\memory-core
+Set-Location D:\memory-stack\zmem
 
 go build ./...
 go vet ./...
@@ -130,4 +130,4 @@ Target one package/test: `go test ./internal/store -run TestAtomVersionChain -co
 - `deps.allow` CRLF checkout fails the security audit.
 - `plugin/README.md` is stale ("placeholder"): trust `plugin/src`.
 - `docs/ARCHITECTURE_DIAGRAM.md` is untracked; decide before release whether to commit it.
-- `dist/` is wiped/rebuilt by `release.ps1`; root `mem.exe` is ignored output.
+- `dist/` is wiped/rebuilt by `release.ps1`; root `zmem.exe` is ignored output.

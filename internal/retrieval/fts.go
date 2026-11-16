@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/segment"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/segment"
+	"zmem/internal/store"
 )
 
 // Lane errors. Callers match them with errors.Is. Driver errors are never

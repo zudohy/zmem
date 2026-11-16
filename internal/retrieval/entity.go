@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // EntityHit is one atom surfaced by the entity lane. Distance is 0 when the

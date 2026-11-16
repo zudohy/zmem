@@ -180,7 +180,7 @@ $savedEnvironment = @{}
 $environmentNames = @(
     'USERPROFILE', 'HOME',
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME',
-    'MEMORY_HOME', 'MEM_HOME', 'MEMORY_PROBE_PATH', 'MEMORY_HOOK_TRACE', 'PATH',
+    'MEMORY_HOME', 'ZMEM_HOME', 'MEMORY_PROBE_PATH', 'MEMORY_HOOK_TRACE', 'PATH',
     'OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_VERSION',
     'CGO_ENABLED'
 )
@@ -196,8 +196,8 @@ foreach ($entry in $leaked) {
     [Environment]::SetEnvironmentVariable($entry.Name, $null, 'Process')
 }
 
-$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('memory-core-opencode-hooks-' + (Get-RandomHex 6))
-$memoryHome = Join-Path $tempRoot 'memory'
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('zmem-opencode-hooks-' + (Get-RandomHex 6))
+$zmemHome = Join-Path $tempRoot 'memory'
 $projectDir = Join-Path $tempRoot 'project'
 $configHome = Join-Path $tempRoot 'xdg-config'
 $configDir = Join-Path $configHome 'opencode'
@@ -205,17 +205,17 @@ $dataHome = Join-Path $tempRoot 'xdg-data'
 $cacheHome = Join-Path $tempRoot 'xdg-cache'
 $stateHome = Join-Path $tempRoot 'xdg-state'
 $configFile = Join-Path $configDir 'opencode.json'
-$memExe = Join-Path $tempRoot 'mem.exe'
-$runtimePath = Join-Path $memoryHome 'runtime.json'
+$zmemExe = Join-Path $tempRoot 'zmem.exe'
+$runtimePath = Join-Path $zmemHome 'runtime.json'
 $tracePath = Join-Path $tempRoot 'hook-trace.jsonl'
 $logPath = Join-Path $dataHome 'opencode/log/opencode.log'
 $pluginSpec = ((Join-Path $RepoRoot 'plugin') -replace '\\', '/')
 if (-not $ReportPath) {
-    $ReportPath = Join-Path ([System.IO.Path]::GetTempPath()) ('memory-core-opencode-hooks-report-' + (Get-RandomHex 4) + '.json')
+    $ReportPath = Join-Path ([System.IO.Path]::GetTempPath()) ('zmem-opencode-hooks-report-' + (Get-RandomHex 4) + '.json')
 }
 
 $script:tempRoot = $tempRoot
-$script:memoryHome = $memoryHome
+$script:memoryHome = $zmemHome
 $script:projectDir = $projectDir
 $script:childPids = New-Object System.Collections.ArrayList
 $daemonStarted = $false
@@ -223,7 +223,7 @@ $sourceHashBefore = ''
 $sourceHashAfter = ''
 $report = [ordered]@{}
 
-New-Item -ItemType Directory -Force -Path $memoryHome, $projectDir, $configDir, $dataHome, $cacheHome, $stateHome | Out-Null
+New-Item -ItemType Directory -Force -Path $zmemHome, $projectDir, $configDir, $dataHome, $cacheHome, $stateHome | Out-Null
 
 try {
     if (-not (Test-Path -LiteralPath $SourceConfig)) {
@@ -253,8 +253,8 @@ try {
     $safePath = (@($env:PATH -split ';') | Where-Object {
         $entry = $_.Trim()
         $entry -and
-        -not (Test-Path -LiteralPath (Join-Path $entry 'mem.exe')) -and
-        -not (Test-Path -LiteralPath (Join-Path $entry 'mem'))
+        -not (Test-Path -LiteralPath (Join-Path $entry 'zmem.exe')) -and
+        -not (Test-Path -LiteralPath (Join-Path $entry 'zmem'))
     }) -join ';'
     [Environment]::SetEnvironmentVariable('PATH', $safePath, 'Process')
 
@@ -269,30 +269,30 @@ try {
     $env:CGO_ENABLED = '0'
     Push-Location $RepoRoot
     try {
-        $buildOutput = (& $go build -o $memExe ./cmd/mem 2>&1 | Out-String).Trim()
+        $buildOutput = (& $go build -o $zmemExe ./cmd/zmem 2>&1 | Out-String).Trim()
         $buildExit = $LASTEXITCODE
     } finally {
         Pop-Location
     }
-    Write-Output '=== mem build ==='
+    Write-Output '=== zmem build ==='
     if ($buildOutput) { Write-Output $buildOutput }
     Write-Output ("exit: {0}" -f $buildExit)
-    if ($buildExit -ne 0) { throw 'mem build failed' }
+    if ($buildExit -ne 0) { throw 'zmem build failed' }
 
-    $initRaw = (& $memExe --home $memoryHome --json init 2>&1 | Out-String).Trim()
-    Write-Output '=== mem init ==='
+    $initRaw = (& $zmemExe --home $zmemHome --json init 2>&1 | Out-String).Trim()
+    Write-Output '=== zmem init ==='
     Write-Output $initRaw
-    if ($LASTEXITCODE -ne 0) { throw 'mem init failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'zmem init failed' }
     $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
     $mainToken = [string]$runtime.agents.main
     if (-not $mainToken) { throw 'runtime.json has no main token' }
 
     $runtime.addr = "127.0.0.1:$(Get-FreeTcpPort)"
     Write-Utf8NoBom -Path $runtimePath -Text ($runtime | ConvertTo-Json -Depth 10)
-    $startRaw = (& $memExe --home $memoryHome --json daemon start 2>&1 | Out-String).Trim()
-    Write-Output '=== mem daemon start ==='
+    $startRaw = (& $zmemExe --home $zmemHome --json daemon start 2>&1 | Out-String).Trim()
+    Write-Output '=== zmem daemon start ==='
     Write-Output $startRaw
-    if ($LASTEXITCODE -ne 0) { throw 'mem daemon start failed' }
+    if ($LASTEXITCODE -ne 0) { throw 'zmem daemon start failed' }
     $daemonStarted = $true
     $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
     $script:baseUrl = 'http://' + [string]$runtime.addr
@@ -320,8 +320,8 @@ try {
     [Environment]::SetEnvironmentVariable('XDG_DATA_HOME', $dataHome, 'Process')
     [Environment]::SetEnvironmentVariable('XDG_CACHE_HOME', $cacheHome, 'Process')
     [Environment]::SetEnvironmentVariable('XDG_STATE_HOME', $stateHome, 'Process')
-    [Environment]::SetEnvironmentVariable('MEMORY_HOME', $memoryHome, 'Process')
-    [Environment]::SetEnvironmentVariable('MEM_HOME', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('MEMORY_HOME', $zmemHome, 'Process')
+    [Environment]::SetEnvironmentVariable('ZMEM_HOME', $null, 'Process')
     [Environment]::SetEnvironmentVariable('MEMORY_HOOK_TRACE', $tracePath, 'Process')
     [Environment]::SetEnvironmentVariable('OPENCODE_CONFIG', $configFile, 'Process')
     [Environment]::SetEnvironmentVariable('OPENCODE_CONFIG_CONTENT', $null, 'Process')
@@ -361,7 +361,7 @@ try {
     if ($replay.StatusCode -ne 200) { throw 'capture replay did not find the stored source event' }
     if ([string]$replayEvent.id -ne [string]$capture.event_id) { throw 'capture replay returned a different source event' }
 
-    $probePath = Join-Path $memoryHome 'plugin-probe.json'
+    $probePath = Join-Path $zmemHome 'plugin-probe.json'
     if (-not (Test-Path -LiteralPath $probePath)) { throw "plugin probe missing at $probePath" }
     $probe = Get-Content -LiteralPath $probePath -Raw | ConvertFrom-Json
     Write-Output '=== plugin probe ==='
@@ -369,7 +369,7 @@ try {
     if ([string]$probe.configKey -ne 'plugins') { throw "probe configKey is '$($probe.configKey)'" }
     if (-not [string]$probe.hostVersion) { throw 'probe hostVersion is empty' }
     $probeHome = [System.IO.Path]::GetFullPath([string]$probe.home).TrimEnd('\')
-    $expectedHome = [System.IO.Path]::GetFullPath($memoryHome).TrimEnd('\')
+    $expectedHome = [System.IO.Path]::GetFullPath($zmemHome).TrimEnd('\')
     if ($probeHome -ne $expectedHome) { throw "probe home is '$($probe.home)'" }
 
     $codename = 'BLUEHERON7788'
@@ -393,7 +393,7 @@ try {
     if ([int]$injected[0].elapsed_ms -ge 120) { throw 'context injection exceeded the 120 ms budget' }
 
     $traceBefore = @(Get-Content -LiteralPath $tracePath).Count
-    & $memExe --home $memoryHome --json daemon stop 2>&1 | Out-Null
+    & $zmemExe --home $zmemHome --json daemon stop 2>&1 | Out-Null
     $daemonStarted = $false
     $downRun = Invoke-OpenCodeRun -Label 'daemon-down' -Prompt "The daemon down nonce is $nonce. Reply with exactly DOWN_ACK and do not call any tools."
     $downTrace = Read-Trace -Path $tracePath -Skip $traceBefore
@@ -406,7 +406,7 @@ try {
     $downMax = [int](($downContext | Measure-Object -Property elapsed_ms -Maximum).Maximum)
     if ($downMax -ge 120) { throw "daemon-down context hook took $downMax ms" }
 
-    & $memExe --home $memoryHome --json daemon start 2>&1 | Out-Null
+    & $zmemExe --home $zmemHome --json daemon start 2>&1 | Out-Null
     $daemonStarted = $true
     $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
     $script:baseUrl = 'http://' + [string]$runtime.addr
@@ -442,7 +442,7 @@ try {
     Write-Output '=== opencode log ==='
     if (-not (Test-Path -LiteralPath $logPath)) { throw "OpenCode log missing at $logPath" }
     $logText = Get-Content -LiteralPath $logPath -Raw
-    $entrypointLoaded = [bool]($logText -match 'memory-core[/\\]plugin[/\\]src[/\\]server\.ts')
+    $entrypointLoaded = [bool]($logText -match 'zmem[/\\]plugin[/\\]src[/\\]server\.ts')
     Write-Output ("entrypoint server: {0}" -f $entrypointLoaded)
     if (-not $entrypointLoaded) { throw 'OpenCode log does not show the server entry loaded' }
     if ($logText -match 'failed to load plugin|PluginModule\.LoadError|Plugin failed to load') { throw 'OpenCode log contains a plugin load failure' }
@@ -466,7 +466,7 @@ try {
         configFile = $configFile
         pluginPath = $pluginSpec
         tempRoot = $tempRoot
-        memoryHome = $memoryHome
+        memoryHome = $zmemHome
         project = $projectDir
         daemonAddr = [string]$runtime.addr
         nonce = $nonce
@@ -517,9 +517,9 @@ try {
     }
     throw
 } finally {
-    if ($daemonStarted -and (Test-Path -LiteralPath $memExe)) {
+    if ($daemonStarted -and (Test-Path -LiteralPath $zmemExe)) {
         try {
-            $null = (& $memExe --home $memoryHome --json daemon stop 2>&1 | Out-String)
+            $null = (& $zmemExe --home $zmemHome --json daemon stop 2>&1 | Out-String)
         } catch {
             Write-Output ("daemon stop failed: {0}" -f $_.Exception.Message)
         }

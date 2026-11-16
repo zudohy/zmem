@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/config"
-	"memory-core/internal/domain"
-	"memory-core/internal/export"
-	"memory-core/internal/pipeline"
-	"memory-core/internal/retrieval"
-	"memory-core/internal/store"
+	"zmem/internal/config"
+	"zmem/internal/domain"
+	"zmem/internal/export"
+	"zmem/internal/pipeline"
+	"zmem/internal/retrieval"
+	"zmem/internal/store"
 )
 
 const (
@@ -522,7 +522,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, agent auth
 	if !s.requireOperator(w, agent) {
 		return
 	}
-	dir, err := os.MkdirTemp("", "memory-core-export-*")
+	dir, err := os.MkdirTemp("", "zmem-export-*")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "export_failed", "export could not be completed")
 		return
@@ -568,7 +568,7 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request, agent auth
 		force = parsed
 	}
 
-	tempFile, err := os.CreateTemp("", "memory-core-import-*.mem")
+	tempFile, err := os.CreateTemp("", "zmem-import-*.mem")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "import_failed", "import could not be completed")
 		return

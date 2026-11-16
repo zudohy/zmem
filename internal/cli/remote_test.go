@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/daemon"
+	"zmem/internal/daemon"
 )
 
 func TestRuntimeBaseURL(t *testing.T) {

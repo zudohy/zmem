@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // RejectionCode identifies one atomicity or evidence failure. Codes are stable

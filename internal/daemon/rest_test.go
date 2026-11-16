@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 const (
@@ -447,7 +447,7 @@ func TestRESTContract(t *testing.T) {
 	})
 
 	var archive []byte
-	t.Run("export streams a mem archive", func(t *testing.T) {
+	t.Run("export streams a zmem archive", func(t *testing.T) {
 		status, headers, body := client.do(http.MethodPost, "/v1/export", requestOptions{token: testTokenA})
 		if status != http.StatusOK {
 			t.Fatalf("POST /v1/export status = %d, want 200 (body %s)", status, body)
@@ -469,8 +469,8 @@ func TestRESTContract(t *testing.T) {
 		for _, file := range reader.File {
 			names[file.Name] = true
 		}
-		if !names["manifest.json"] || !names["memory.db"] {
-			t.Fatalf("export archive entries = %v, want manifest.json and memory.db", names)
+		if !names["manifest.json"] || !names["zmem.db"] {
+			t.Fatalf("export archive entries = %v, want manifest.json and zmem.db", names)
 		}
 		archive = append([]byte(nil), body...)
 	})
@@ -524,7 +524,7 @@ func TestRESTContract(t *testing.T) {
 
 func openRESTStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "memory.db"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "zmem.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

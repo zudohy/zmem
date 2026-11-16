@@ -23,4 +23,4 @@ plugin/node_modules/
 .env.*
 
 # Private portable memory snapshot
-!data/memory.db
+!data/zmem.db

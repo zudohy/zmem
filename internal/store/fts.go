@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"memory-core/internal/segment"
+	"zmem/internal/segment"
 )
 
 func tokenize(text string) string {

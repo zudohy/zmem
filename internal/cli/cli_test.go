@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/daemon"
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/daemon"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 type cliResult struct {
@@ -44,18 +44,18 @@ func decodeAs[T any](t *testing.T, raw string) T {
 
 func TestCLIHomePrecedence(t *testing.T) {
 	envHome := filepath.Join(t.TempDir(), "env-home")
-	t.Setenv("MEM_HOME", envHome)
+	t.Setenv("ZMEM_HOME", envHome)
 
-	// MEM_HOME supplies the home when --home is absent.
+	// ZMEM_HOME supplies the home when --home is absent.
 	envRun := runCLI("init", "--json")
 	if envRun.code != 0 {
-		t.Fatalf("init with MEM_HOME exit = %d, stderr = %s", envRun.code, envRun.stderr)
+		t.Fatalf("init with ZMEM_HOME exit = %d, stderr = %s", envRun.code, envRun.stderr)
 	}
 	if _, err := os.Stat(filepath.Join(envHome, databaseName)); err != nil {
-		t.Fatalf("MEM_HOME database missing: %v", err)
+		t.Fatalf("ZMEM_HOME database missing: %v", err)
 	}
 
-	// An explicit --home wins over MEM_HOME.
+	// An explicit --home wins over ZMEM_HOME.
 	explicitHome := filepath.Join(t.TempDir(), "explicit-home")
 	explicitRun := runCLI("--home", explicitHome, "init", "--json")
 	if explicitRun.code != 0 {
@@ -308,7 +308,7 @@ func TestCLI(t *testing.T) {
 		t.Fatal("daemon stop succeeded while down")
 	}
 	stopErr := decodeAs[errorEnvelope](t, stopRun.stderr)
-	if stopErr.Error.Code != "not_running" || !strings.Contains(stopErr.Error.Message, "mem daemon start") {
+	if stopErr.Error.Code != "not_running" || !strings.Contains(stopErr.Error.Message, "zmem daemon start") {
 		t.Fatalf("stop error = %#v", stopErr.Error)
 	}
 
@@ -739,7 +739,7 @@ func insertExpiredTestAtom(t *testing.T, dbPath string) string {
 
 func seedHTTPProofStore(t *testing.T, token string) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "memory.db"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "zmem.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 type Lifecycle struct {

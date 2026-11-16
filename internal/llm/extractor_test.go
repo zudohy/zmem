@@ -27,15 +27,15 @@ func TestExtractParsesAndFilters(t *testing.T) {
 		received = body.Messages[len(body.Messages)-1].Content
 		content := `{
   "entities": [
-    {"name": "memory-core", "type": "project", "summary": "本地记忆系统"},
+    {"name": "zmem", "type": "project", "summary": "本地记忆系统"},
     {"name": "SQLite", "type": "tool"}
   ],
   "edges": [
-    {"source": "memory-core", "target": "SQLite", "relation": "USES", "fact": "memory-core 使用 SQLite", "confidence": 0.9}
+    {"source": "zmem", "target": "SQLite", "relation": "USES", "fact": "zmem 使用 SQLite", "confidence": 0.9}
   ],
   "atoms": [
-    {"text": "memory-core 使用 SQLite", "kind": "fact", "subject": "memory-core", "predicate": "uses", "object": "SQLite", "source_span": "memory-core 使用 SQLite", "confidence": 0.9, "importance": 0.8},
-    {"text": "伪造事实", "kind": "fact", "subject": "memory-core", "predicate": "uses", "object": "Redis", "source_span": "不存在于原文"}
+    {"text": "zmem 使用 SQLite", "kind": "fact", "subject": "zmem", "predicate": "uses", "object": "SQLite", "source_span": "zmem 使用 SQLite", "confidence": 0.9, "importance": 0.8},
+    {"text": "伪造事实", "kind": "fact", "subject": "zmem", "predicate": "uses", "object": "Redis", "source_span": "不存在于原文"}
   ]
 }`
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -48,11 +48,11 @@ func TestExtractParsesAndFilters(t *testing.T) {
 		config: Config{BaseURL: server.URL, APIKey: "test", Model: "test", Timeout: time.Second},
 		client: server.Client(),
 	}
-	result, err := extractor.Extract(context.Background(), "memory-core 使用 SQLite 作为本地存储")
+	result, err := extractor.Extract(context.Background(), "zmem 使用 SQLite 作为本地存储")
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if !strings.Contains(received, "memory-core 使用 SQLite") {
+	if !strings.Contains(received, "zmem 使用 SQLite") {
 		t.Errorf("prompt missing source: %s", received)
 	}
 	if len(result.Entities) != 2 {

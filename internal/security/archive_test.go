@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"memory-core/internal/export"
-	"memory-core/internal/pipeline"
+	"zmem/internal/export"
+	"zmem/internal/pipeline"
 )
 
 // secretFixture holds fake credentials only. Every raw value must disappear

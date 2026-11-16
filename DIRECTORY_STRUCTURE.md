@@ -1,17 +1,17 @@
-# memory-core 目录结构
+# zmem 目录结构
 
-> 项目：`D:\memory-stack\memory-core`  
+> 项目：`D:\memory-stack\zmem`  
 > 当前提交：`c8f87d1`  
 > 说明：本文件只描述代码与文档目录，不包含 `dist/`、`node_modules/` 等生成物。
 
 ## 总览
 
 ```text
-memory-core/
+zmem/
 ├── AGENTS.md                    # 分层 Agent 导航入口（根）
 ├── DIRECTORY_STRUCTURE.md       # 本文件
 ├── README.md                    # 项目说明、快速开始、构建/验证
-├── go.mod / go.sum              # Go module: memory-core
+├── go.mod / go.sum              # Go module: zmem
 ├── deps.allow                   # 精确 Go module allowlist
 ├── Makefile                     # 仅包装 PowerShell 脚本
 ├── LICENSE                      # Apache-2.0
@@ -37,7 +37,7 @@ memory-core/
 |---|---|
 | `AGENTS.md` | 根目录 Agent 知识库：结构、代码地图、约定、反模式、命令 |
 | `README.md` | 对外项目说明、快速开始、状态、layout、构建与验证命令 |
-| `go.mod` | 模块 `memory-core`；Go 1.26.0；唯一直接依赖 `modernc.org/sqlite` |
+| `go.mod` | 模块 `zmem`；Go 1.26.0；唯一直接依赖 `modernc.org/sqlite` |
 | `go.sum` | Go 依赖校验和 |
 | `deps.allow` | 精确依赖 allowlist；`TestDepsAllowlist` 和 `verify-security.ps1` 只读校验 |
 | `Makefile` | `bootstrap/build/check/clean` 包装器；PowerShell 脚本才是事实来源 |
@@ -67,11 +67,11 @@ internal/
 ├── cli/                         # 命令面 + daemon 客户端
 │   ├── cli.go                   # Run、全局参数、命令分发、退出码
 │   ├── commands.go              # init/add/search/get/list/update/delete/export/import/reextract/doctor/prune
-│   ├── home.go                  # --home/MEM_HOME、runtime.json、daemon start/stop/status、单实例锁
+│   ├── home.go                  # --home/ZMEM_HOME、runtime.json、daemon start/stop/status、单实例锁
 │   ├── http.go                  # daemon HTTP 客户端、bearer token、TLS 校验
 │   ├── lock.go / lock_*.go      # 进程级 daemon 锁（Windows/Unix）
 │   ├── detach.go / detach_*.go  # daemon 子进程分离（Windows/Unix）
-│   ├── mcp.go                   # mem mcp --stdio
+│   ├── mcp.go                   # zmem mcp --stdio
 │   ├── views.go                 # JSON/人类可读输出结构
 │   ├── cli_test.go
 │   ├── lock_test.go
@@ -179,13 +179,13 @@ plugin/
 ├── README.md                    # 内容偏旧，实际以 src/ 为准
 └── src/
     ├── index.ts                 # V1 默认 Plugin：config + tools + hooks
-    ├── server.ts                # V2 {id:"memory-core", setup}：hooks 先于 tool.transform
+    ├── server.ts                # V2 {id:"zmem", setup}：hooks 先于 tool.transform
     ├── hooks.ts                 # V1 hook 适配器
     ├── v2-hooks.ts              # V2 session.prompt/context/compaction + tool.execute.after
     ├── hook-core.ts             # 捕获/上下文/工具错误共享核心
     ├── hook-util.ts             # marker/key/trace/search shaping/bounds
     ├── runtime.ts               # runtime.json、agent token、HTTP client、tool envelope
-    ├── tools.ts                 # memory_add/search/get/list/update/delete
+    ├── tools.ts                 # zmem_add/search/get/list/update/delete
     ├── probe.ts                 # plugin-probe.json、host/config 检测
     ├── plugin.test.ts
     └── hooks.test.ts
@@ -221,14 +221,14 @@ plugin/node_modules/             # bun install 生成
 .omo/evidence/                   # 任务证据（gitignored）
 *.db / *.db-wal / *.db-shm       # 本地 SQLite
 *.mem                            # 导出档案
-mem.exe                          # 根目录本地构建
+zmem.exe                          # 根目录本地构建
 ```
 
 ## 关键入口速查
 
 | 目标 | 文件 |
 |---|---|
-| 二进制入口 | `cmd/mem/main.go` |
+| 二进制入口 | `cmd/zmem/main.go` |
 | CLI 分发 | `internal/cli/cli.go` |
 | HTTP daemon | `internal/daemon/server.go` |
 | 数据库打开/迁移 | `internal/store/store.go`、`migrate.go` |

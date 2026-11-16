@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Checks the local build prerequisites for memory-core.
+    Checks the local build prerequisites for zmem.
 
 .DESCRIPTION
     Verifies that Go (1.25+) and Bun (1.4+) are on PATH and prints their
@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 $missing = @()
 
-Write-Host 'memory-core bootstrap check'
+Write-Host 'zmem bootstrap check'
 Write-Host '----------------------------'
 
 $go = Get-Command go -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

@@ -1,6 +1,6 @@
-# memory-core OpenCode plugin
+# zmem OpenCode plugin
 
-TypeScript/Bun plugin that connects OpenCode to the local `memory-core` daemon.
+TypeScript/Bun plugin that connects OpenCode to the local `zmem` daemon.
 
 For installation, V1/V2 entry-point differences, known failures, and
 troubleshooting, see:
@@ -22,6 +22,6 @@ The V1 host must load the generated directory package:
 ```json
 "plugin": [
   "oh-my-openagent@latest",
-  "D:/memory-stack/memory-core/plugin/v1"
+  "D:/memory-stack/zmem/plugin/v1"
 ]
 ```

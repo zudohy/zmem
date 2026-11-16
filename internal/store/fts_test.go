@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 func TestFTSIndexRebuild(t *testing.T) {

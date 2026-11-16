@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // DefaultJobMaxAttempts is the retry budget applied to an enqueued job whose

@@ -1,4 +1,4 @@
-# memory-core current architecture
+# zmem current architecture
 
 中文版：[`ARCHITECTURE_CURRENT.zh-CN.md`](ARCHITECTURE_CURRENT.zh-CN.md)
 
@@ -29,14 +29,14 @@ References used for the documentation style:
 flowchart LR
     Dev["Developer / operator"]
     Agent["OpenCode 2.2.1\nmain agent + subagents"]
-    Plugin["memory-core plugin\nV2 server.ts"]
-    CLI["mem CLI"]
+    Plugin["zmem plugin\nV2 server.ts"]
+    CLI["zmem CLI"]
     MCPClient["MCP client"]
-    MCPServer["mem mcp --stdio"]
-    UI["Memory Inspector\n127.0.0.1:7718"]
-    Daemon["mem daemon\n127.0.0.1:7717\nHTTP or TLS"]
+    MCPServer["zmem mcp --stdio"]
+    UI["zmem Inspector\n127.0.0.1:7718"]
+    Daemon["zmem daemon\n127.0.0.1:7717\nHTTP or TLS"]
     LLM["OpenAI-compatible LLM\nArk / local endpoint"]
-    DB[("memory.db\nSQLite WAL + FTS5")]
+    DB[("zmem.db\nSQLite WAL + FTS5")]
     Archive[(".mem archive")]
 
     Dev --> CLI
@@ -83,7 +83,7 @@ flowchart TB
         OC --> Tools
     end
 
-    subgraph Binary["mem binary"]
+    subgraph Binary["zmem binary"]
         CLI["CLI\ninit / add / search / get / list\nupdate / delete / export / import\ndoctor / prune / daemon / mcp / ui"]
         Serve["daemon server"]
         MCP["MCP stdio bridge"]
@@ -110,18 +110,18 @@ flowchart TB
         Writer --> Core
     end
 
-    subgraph Store["MEM_HOME"]
-        SQLite[("memory.db\nSQLite WAL + FTS5")]
+    subgraph Store["ZMEM_HOME"]
+        SQLite[("zmem.db\nSQLite WAL + FTS5")]
         Runtime["runtime.json\naddr/url + per-agent tokens"]
-        Lock["mem.lock"]
+        Lock["zmem.lock"]
         Log["daemon.log"]
         Trace["plugin-probe.json\nplugin-trace.jsonl"]
         Archive[(".mem archive")]
     end
 
-    Plugin["memory-core plugin"]
+    Plugin["zmem plugin"]
     LLM["LLM provider"]
-    Inspector["Memory Inspector UI"]
+    Inspector["zmem Inspector UI"]
 
     Hooks --> Plugin
     Tools --> Plugin
@@ -269,8 +269,8 @@ flowchart LR
 sequenceDiagram
     autonumber
     participant OC as OpenCode session
-    participant P as memory-core plugin
-    participant D as mem daemon
+    participant P as zmem plugin
+    participant D as zmem daemon
     participant A as admission
     participant Q as extraction queue
     participant W as extraction worker
@@ -309,8 +309,8 @@ Current limits:
 sequenceDiagram
     autonumber
     participant OC as OpenCode session
-    participant P as memory-core plugin
-    participant D as mem daemon
+    participant P as zmem plugin
+    participant D as zmem daemon
     participant N as query normalizer
     participant F as FTS5 lane
     participant E as entity lane
@@ -352,9 +352,9 @@ Injection rules:
 
 ```mermaid
 flowchart LR
-    Tool["memory_add / memory_search\nmemory_get / memory_list\nmemory_update / memory_delete"]
-    CLI["mem CLI"]
-    MCP["mem mcp --stdio"]
+    Tool["zmem_add / zmem_search\nzmem_get / zmem_list\nzmem_update / zmem_delete"]
+    CLI["zmem CLI"]
+    MCP["zmem mcp --stdio"]
     API["/v1/* REST API"]
     Writer["writer queue"]
     Store[("SQLite")]
@@ -562,7 +562,7 @@ extension in the current schema.
 | Archive | `.mem` export/import | SQLite snapshot + manifest |
 | Status | doctor / integrity / counts | no cloud |
 | Client surfaces | CLI, REST, MCP stdio, OpenCode plugin, UI | one binary + plugin |
-| UI | Memory Inspector via `/api` proxy | read-only UI |
+| UI | zmem Inspector via `/api` proxy | read-only UI |
 
 ---
 
@@ -580,7 +580,7 @@ extension in the current schema.
 | Automatic context injection | self-developed, Supermemory-inspired |
 | Core-memory concept | Letta-inspired, not yet a first-class core-memory block |
 | OpenCode hooks/tools | self-developed against `@opencode-ai/plugin` |
-| UI | self-developed Memory Inspector; ECharts/D3 are bundled frontend libraries |
+| UI | self-developed zmem Inspector; ECharts/D3 are bundled frontend libraries |
 
 ---
 

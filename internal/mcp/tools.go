@@ -15,7 +15,7 @@ import (
 func toolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
-			"name":        "memory_add",
+			"name":        "zmem_add",
 			"description": "Store a durable memory atom in the local memory daemon. Use for facts, preferences, decisions, and learnings worth recalling later.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -43,7 +43,7 @@ func toolDefinitions() []map[string]any {
 			},
 		},
 		{
-			"name":        "memory_search",
+			"name":        "zmem_search",
 			"description": "Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -63,7 +63,7 @@ func toolDefinitions() []map[string]any {
 			},
 		},
 		{
-			"name":        "memory_get",
+			"name":        "zmem_get",
 			"description": "Fetch one memory atom by its exact id.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -78,7 +78,7 @@ func toolDefinitions() []map[string]any {
 			},
 		},
 		{
-			"name":        "memory_list",
+			"name":        "zmem_list",
 			"description": "List memory atoms visible to the current agent, optionally including inactive atoms.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -96,7 +96,7 @@ func toolDefinitions() []map[string]any {
 			},
 		},
 		{
-			"name":        "memory_update",
+			"name":        "zmem_update",
 			"description": "Change a memory atom's lifecycle status. Use deleted to forget, expired to retire, or active to restore.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -116,7 +116,7 @@ func toolDefinitions() []map[string]any {
 			},
 		},
 		{
-			"name":        "memory_delete",
+			"name":        "zmem_delete",
 			"description": "Soft-delete a memory atom by id.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -171,7 +171,7 @@ func (b *bridge) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 
 func isToolName(name string) bool {
 	switch name {
-	case "memory_add", "memory_search", "memory_get", "memory_list", "memory_update", "memory_delete":
+	case "zmem_add", "zmem_search", "zmem_get", "zmem_list", "zmem_update", "zmem_delete":
 		return true
 	default:
 		return false
@@ -194,7 +194,7 @@ func decodeArguments(raw json.RawMessage) (map[string]json.RawMessage, error) {
 // messages that never include the caller's argument values.
 func (b *bridge) execute(ctx context.Context, name string, arguments map[string]json.RawMessage) (json.RawMessage, *toolFailure) {
 	switch name {
-	case "memory_add":
+	case "zmem_add":
 		content, err := requiredString(arguments, "content", "content")
 		if err != nil {
 			return nil, invalidArguments(err)
@@ -217,7 +217,7 @@ func (b *bridge) execute(ctx context.Context, name string, arguments map[string]
 		}
 		return b.request(ctx, "POST", "/v1/atoms", body)
 
-	case "memory_search":
+	case "zmem_search":
 		query, err := requiredString(arguments, "query", "query")
 		if err != nil {
 			return nil, invalidArguments(err)
@@ -232,14 +232,14 @@ func (b *bridge) execute(ctx context.Context, name string, arguments map[string]
 		}
 		return b.request(ctx, "POST", "/v1/search", body)
 
-	case "memory_get":
+	case "zmem_get":
 		id, err := requiredString(arguments, "id", "id")
 		if err != nil {
 			return nil, invalidArguments(err)
 		}
 		return b.request(ctx, "GET", atomPath(id), nil)
 
-	case "memory_list":
+	case "zmem_list":
 		limit, err := optionalInt(arguments, "limit", "limit", 0)
 		if err != nil {
 			return nil, invalidArguments(err)
@@ -261,7 +261,7 @@ func (b *bridge) execute(ctx context.Context, name string, arguments map[string]
 		}
 		return b.request(ctx, "GET", path, nil)
 
-	case "memory_update":
+	case "zmem_update":
 		id, err := requiredString(arguments, "id", "id")
 		if err != nil {
 			return nil, invalidArguments(err)
@@ -277,7 +277,7 @@ func (b *bridge) execute(ctx context.Context, name string, arguments map[string]
 		}
 		return b.request(ctx, "PATCH", atomPath(id), map[string]any{"status": status})
 
-	case "memory_delete":
+	case "zmem_delete":
 		id, err := requiredString(arguments, "id", "id")
 		if err != nil {
 			return nil, invalidArguments(err)

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Decay tuning constants. The multiplier is bounded so recency can boost a hit

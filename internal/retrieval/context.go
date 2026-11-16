@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Context assembly defaults. The token budget and the near-duplicate threshold

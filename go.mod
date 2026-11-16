@@ -1,4 +1,4 @@
-module memory-core
+module zmem
 
 go 1.26.0
 

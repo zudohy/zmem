@@ -87,7 +87,7 @@ func (h *httpBackend) do(method, path, contentType string, body io.Reader, out a
 
 	response, err := h.client.Do(request)
 	if err != nil {
-		return failf("daemon_unreachable", "daemon is not reachable; retry or start it with mem daemon start")
+		return failf("daemon_unreachable", "daemon is not reachable; retry or start it with zmem daemon start")
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -118,7 +118,7 @@ func (h *httpBackend) doStream(method, path string) (io.ReadCloser, error) {
 
 	response, err := h.client.Do(request)
 	if err != nil {
-		return nil, failf("daemon_unreachable", "daemon is not reachable; retry or start it with mem daemon start")
+		return nil, failf("daemon_unreachable", "daemon is not reachable; retry or start it with zmem daemon start")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		defer func() { _ = response.Body.Close() }()

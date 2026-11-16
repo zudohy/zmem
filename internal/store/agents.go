@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // ErrAgentNotFound reports a missing or unusable agent row. Callers match it

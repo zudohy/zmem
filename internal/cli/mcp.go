@@ -3,7 +3,7 @@ package cli
 import (
 	"context"
 
-	"memory-core/internal/mcp"
+	"zmem/internal/mcp"
 )
 
 // cmdMCP runs the JSON-RPC bridge on stdio. It is deliberately a thin wrapper:

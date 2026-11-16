@@ -1,4 +1,4 @@
-// Package ui serves the read-only Memory Inspector and proxies its API calls to
+// Package ui serves the read-only zmem Inspector and proxies its API calls to
 // the local daemon. The browser never receives the bearer token; the UI server
 // adds it to upstream requests.
 package ui

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // Committer persists one validated, normalized candidate as an atom through

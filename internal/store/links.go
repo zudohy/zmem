@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Link store errors. Self-links and invalid link types reuse the domain

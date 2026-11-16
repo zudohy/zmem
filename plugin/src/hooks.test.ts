@@ -420,7 +420,7 @@ describe("fail-open behavior", () => {
     const sourceWithErrorText = {
       title: "read",
       output: [
-        "<path>D:\\memory-stack\\memory-core\\plugin\\src\\runtime.ts</path>",
+        "<path>D:\\memory-stack\\zmem\\plugin\\src\\runtime.ts</path>",
         "<type>file</type>",
         "<content>",
         "19: error: {",

@@ -22,9 +22,9 @@ import (
 	"sync"
 	"time"
 
-	"memory-core/internal/llm"
-	"memory-core/internal/segment"
-	"memory-core/internal/store"
+	"zmem/internal/llm"
+	"zmem/internal/segment"
+	"zmem/internal/store"
 )
 
 const (

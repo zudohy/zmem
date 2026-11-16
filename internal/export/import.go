@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"memory-core/internal/store"
+	"zmem/internal/store"
 )
 
 // maxManifestSize caps manifest.json so a hostile archive cannot make Import
@@ -33,7 +33,7 @@ type ImportOptions struct {
 // ImportResult reports a completed import.
 type ImportResult struct {
 	// BackupPath is the directory holding the pre-replacement database file set
-	// (memory.db plus any -wal/-shm). Empty when no backup was needed.
+	// (zmem.db plus any -wal/-shm). Empty when no backup was needed.
 	BackupPath string
 	// SchemaVersion is the schema version declared by the archive manifest.
 	SchemaVersion int
@@ -46,7 +46,7 @@ type ImportResult struct {
 // The archive is validated before the target is touched: the manifest, format
 // version, schema version, entry names, and file sizes/hashes must all agree.
 // A non-empty target is refused unless opts.Force; when forced, a consistent
-// memory.db/-wal/-shm set is copied to <target>.bak-<timestamp> before sidecars
+// zmem.db/-wal/-shm set is copied to <target>.bak-<timestamp> before sidecars
 // are cleared and the database is replaced through a temp file and rename.
 // Finally the imported database is opened (migrating older schemas), FTS is
 // rebuilt, and integrity_check is run.

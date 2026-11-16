@@ -1,5 +1,5 @@
 {
-  "name": "@memory-core/opencode-plugin-v1",
+  "name": "@zmem/opencode-plugin-v1",
   "version": "0.0.0",
   "private": true,
   "type": "module",

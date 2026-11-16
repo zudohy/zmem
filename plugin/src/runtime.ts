@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const REQUEST_TIMEOUT_MS = 5_000;
-export const DEFAULT_MEMORY_HOME = ".memory-core";
+export const DEFAULT_MEMORY_HOME = ".zmem";
 export const RUNTIME_FILE = "runtime.json";
 
 export type FailureCode =
@@ -122,7 +122,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function memoryHome(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.MEM_HOME?.trim() || env.MEMORY_HOME?.trim();
+  const configured =
+    env.ZMEM_HOME?.trim() || env.MEM_HOME?.trim() || env.MEMORY_HOME?.trim();
   return configured ? configured : join(homedir(), DEFAULT_MEMORY_HOME);
 }
 

@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 var REQUEST_TIMEOUT_MS = 5000;
-var DEFAULT_MEMORY_HOME = ".memory-core";
+var DEFAULT_MEMORY_HOME = ".zmem";
 var RUNTIME_FILE = "runtime.json";
 
 class MemoryPluginError extends Error {
@@ -25,7 +25,7 @@ function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function memoryHome(env = process.env) {
-  const configured = env.MEM_HOME?.trim() || env.MEMORY_HOME?.trim();
+  const configured = env.ZMEM_HOME?.trim() || env.MEM_HOME?.trim() || env.MEMORY_HOME?.trim();
   return configured ? configured : join(homedir(), DEFAULT_MEMORY_HOME);
 }
 function isAbsoluteHttpUrl(value) {
@@ -481,7 +481,7 @@ function createHookCore(deps = {}) {
       return;
     spawnAttempted = true;
     try {
-      const child = spawn(["mem", "daemon", "start", "--home", home()]);
+      const child = spawn(["zmem", "daemon", "start", "--home", home()]);
       const handle = child;
       if (handle && typeof handle.unref === "function")
         handle.unref();
@@ -922,7 +922,7 @@ function writeHostProbe(hostVersion, env = process.env) {
 // src/tools.ts
 import { tool } from "@opencode-ai/plugin";
 var tools = {
-  memory_add: tool({
+  zmem_add: tool({
     description: "Store a durable memory atom in the local memory daemon. Use for facts, preferences, decisions, and learnings worth recalling later.",
     args: {
       content: tool.schema.string().min(1).describe("Memory text to store"),
@@ -935,7 +935,7 @@ var tools = {
       return runTool(() => createMemoryClient(context.agent).add(args));
     }
   }),
-  memory_search: tool({
+  zmem_search: tool({
     description: "Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores.",
     args: {
       query: tool.schema.string().min(1).describe("Search query"),
@@ -945,7 +945,7 @@ var tools = {
       return runTool(() => createMemoryClient(context.agent).search(args));
     }
   }),
-  memory_get: tool({
+  zmem_get: tool({
     description: "Fetch one memory atom by its exact id.",
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id")
@@ -954,7 +954,7 @@ var tools = {
       return runTool(() => createMemoryClient(context.agent).get(args.id));
     }
   }),
-  memory_list: tool({
+  zmem_list: tool({
     description: "List memory atoms visible to the current agent, optionally including inactive atoms.",
     args: {
       limit: tool.schema.number().int().nonnegative().optional().describe("Maximum number of atoms to return"),
@@ -964,7 +964,7 @@ var tools = {
       return runTool(() => createMemoryClient(context.agent).list(args));
     }
   }),
-  memory_update: tool({
+  zmem_update: tool({
     description: "Change a memory atom's lifecycle status. Use deleted to forget, expired to retire, or active to restore.",
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id"),
@@ -974,7 +974,7 @@ var tools = {
       return runTool(() => createMemoryClient(context.agent).update(args.id, args.status));
     }
   }),
-  memory_delete: tool({
+  zmem_delete: tool({
     description: "Soft-delete a memory atom by id.",
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id")
@@ -990,10 +990,10 @@ function writeProbeSafely(config) {
   try {
     writeStartupProbe(config);
   } catch {
-    console.error("[memory-core] capability probe could not be written");
+    console.error("[zmem] capability probe could not be written");
   }
 }
-var MemoryCorePlugin = async () => {
+var ZmemPlugin = async () => {
   configureTrace();
   pluginTrace("v1_server_start");
   writeProbeSafely(undefined);
@@ -1250,7 +1250,7 @@ async function registerMemoryHooksV2(context, deps = {}) {
 }
 
 // src/server.ts
-var SERVER_PLUGIN_ID = "memory-core";
+var SERVER_PLUGIN_ID = "zmem";
 function resultContent(result) {
   if (typeof result === "string")
     return result;
@@ -1269,7 +1269,7 @@ async function initialize(context) {
     pluginTrace("probe_written");
   } catch {
     pluginTrace("probe_failed");
-    console.error("[memory-core] capability probe could not be written");
+    console.error("[zmem] capability probe could not be written");
   }
   const registration = await registerMemoryHooksV2(context);
   pluginTrace("hooks_registered", {
@@ -1291,7 +1291,7 @@ async function initialize(context) {
   });
   pluginTrace("setup_complete");
 }
-function createMemoryCoreServerPlugin() {
+function createZmemServerPlugin() {
   let setupPromise;
   return {
     id: SERVER_PLUGIN_ID,
@@ -1305,13 +1305,13 @@ function createMemoryCoreServerPlugin() {
     }
   };
 }
-var memoryCoreServerPlugin = createMemoryCoreServerPlugin();
+var zmemServerPlugin = createZmemServerPlugin();
 
 // src/v1-entry.ts
-var serverPlugin = createMemoryCoreServerPlugin();
+var serverPlugin = createZmemServerPlugin();
 var v1_entry_default = {
-  id: "memory-core",
-  server: MemoryCorePlugin,
+  id: "zmem",
+  server: ZmemPlugin,
   setup: (context) => serverPlugin.setup(context),
   effect: (context) => serverPlugin.setup(context)
 };

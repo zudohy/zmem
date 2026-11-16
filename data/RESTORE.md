@@ -1,10 +1,10 @@
-# memory-core portable snapshot
+# zmem portable snapshot
 
 This directory contains a private, portable snapshot of the local memory store.
 
 ```text
-data/memory.db       SQLite database snapshot
-data/manifest.json   snapshot manifest written by mem export
+data/zmem.db       SQLite database snapshot
+data/manifest.json   snapshot manifest written by zmem export
 ```
 
 Snapshot at commit time:
@@ -27,7 +27,7 @@ It does **not** contain:
 runtime.json
 plaintext bearer tokens
 daemon.pid
-mem.lock
+zmem.lock
 plugin trace files
 ```
 
@@ -40,13 +40,13 @@ secrets.
 2. Create the memory home if needed:
 
 ```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.memory-core" | Out-Null
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.zmem" | Out-Null
 ```
 
 3. Copy the database snapshot:
 
 ```powershell
-Copy-Item ".\data\memory.db" "$env:USERPROFILE\.memory-core\memory.db" -Force
+Copy-Item ".\data\zmem.db" "$env:USERPROFILE\.zmem\zmem.db" -Force
 ```
 
 4. Restore authentication separately. `runtime.json` is deliberately not in
@@ -62,9 +62,9 @@ Copy-Item ".\data\memory.db" "$env:USERPROFILE\.memory-core\memory.db" -Force
 5. Start and verify:
 
 ```powershell
-mem --home "$env:USERPROFILE\.memory-core" daemon start
-mem --home "$env:USERPROFILE\.memory-core" --json doctor
-mem --home "$env:USERPROFILE\.memory-core" --json list
+zmem --home "$env:USERPROFILE\.zmem" daemon start
+zmem --home "$env:USERPROFILE\.zmem" --json doctor
+zmem --home "$env:USERPROFILE\.zmem" --json list
 ```
 
 Expected:

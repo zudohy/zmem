@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sort"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // RRFK is the reciprocal-rank-fusion smoothing constant. A lane rank of 1

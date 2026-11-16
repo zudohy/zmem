@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 func TestEventReplay(t *testing.T) {

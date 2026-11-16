@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Tenancy store errors. Callers match these with errors.Is; the wrapped detail

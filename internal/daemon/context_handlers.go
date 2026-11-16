@@ -11,11 +11,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/pipeline"
-	"memory-core/internal/retrieval"
-	"memory-core/internal/segment"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/pipeline"
+	"zmem/internal/retrieval"
+	"zmem/internal/segment"
+	"zmem/internal/store"
 )
 
 // contextRequest is the POST /v1/context body. The authenticated token supplies

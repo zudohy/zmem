@@ -4,7 +4,7 @@ import { writeHostProbe } from "./probe";
 import { configureTrace, pluginTrace } from "./trace";
 import { tools } from "./tools";
 
-export const SERVER_PLUGIN_ID = "memory-core";
+export const SERVER_PLUGIN_ID = "zmem";
 
 export interface V2ToolContext {
   readonly agent?: string;
@@ -55,7 +55,7 @@ async function initialize(context: V2PluginContext): Promise<void> {
     pluginTrace("probe_written");
   } catch {
     pluginTrace("probe_failed");
-    console.error("[memory-core] capability probe could not be written");
+    console.error("[zmem] capability probe could not be written");
   }
 
   // Hooks first: on OpenCode 2.2.1, session hooks registered after
@@ -85,7 +85,7 @@ async function initialize(context: V2PluginContext): Promise<void> {
   pluginTrace("setup_complete");
 }
 
-export function createMemoryCoreServerPlugin(): V2Plugin {
+export function createZmemServerPlugin(): V2Plugin {
   let setupPromise: Promise<void> | undefined;
   return {
     id: SERVER_PLUGIN_ID,
@@ -100,6 +100,6 @@ export function createMemoryCoreServerPlugin(): V2Plugin {
   };
 }
 
-export const memoryCoreServerPlugin = createMemoryCoreServerPlugin();
+export const zmemServerPlugin = createZmemServerPlugin();
 
-export default memoryCoreServerPlugin;
+export default zmemServerPlugin;

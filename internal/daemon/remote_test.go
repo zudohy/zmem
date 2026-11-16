@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 const (
@@ -363,7 +363,7 @@ func remoteCertificate(t *testing.T) (string, string, *x509.CertPool) {
 	}
 	template := x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "memory-core remote contract"},
+		Subject:               pkix.Name{CommonName: "zmem remote contract"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature,

@@ -18,7 +18,7 @@ import (
 
 const (
 	defaultProtocolVersion = "2024-11-05"
-	serverName             = "memory-core"
+	serverName             = "zmem"
 	serverVersion          = "0.1.0"
 
 	// maxLineBytes bounds one JSON-RPC line. The default scanner limit is too
@@ -27,7 +27,7 @@ const (
 )
 
 // Config configures one stdio bridge. Home is the memory home directory; an
-// empty value falls back to MEMORY_HOME and then ~/.memory-core.
+// empty value falls back to MEMORY_HOME and then ~/.zmem.
 type Config struct {
 	Home string
 }
@@ -252,7 +252,7 @@ func (b *bridge) write(response rpcResponse) {
 	_ = b.writer.Flush()
 }
 
-// resolveHome applies Config.Home, then MEMORY_HOME, then ~/.memory-core.
+// resolveHome applies Config.Home, then MEMORY_HOME, then ~/.zmem.
 func resolveHome(configured string) (string, error) {
 	if home := strings.TrimSpace(configured); home != "" {
 		return home, nil
@@ -264,5 +264,5 @@ func resolveHome(configured string) (string, error) {
 	if err != nil || strings.TrimSpace(home) == "" {
 		return "", errors.New("mcp: could not determine the user home directory")
 	}
-	return filepath.Join(home, ".memory-core"), nil
+	return filepath.Join(home, ".zmem"), nil
 }

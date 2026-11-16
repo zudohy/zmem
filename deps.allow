@@ -1,4 +1,4 @@
-memory-core
+zmem
 github.com/dustin/go-humanize@v1.1.0
 github.com/go-ego/gse@v1.3.1
 github.com/google/pprof@v0.0.0-20261016150608-1facf8f91b50

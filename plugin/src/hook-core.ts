@@ -37,7 +37,7 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
     if (spawnAttempted) return;
     spawnAttempted = true;
     try {
-      const child = spawn(["mem", "daemon", "start", "--home", home()]);
+      const child = spawn(["zmem", "daemon", "start", "--home", home()]);
       const handle = child as { unref?: () => void } | null | undefined;
       if (handle && typeof handle.unref === "function") handle.unref();
     } catch {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/store"
+	"zmem/internal/store"
 )
 
 const (

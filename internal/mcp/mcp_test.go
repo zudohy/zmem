@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	"memory-core/internal/mcp"
+	"zmem/internal/mcp"
 )
 
 const testToken = "mcp-test-token-8f3c1d"
@@ -174,7 +174,7 @@ func TestTools(t *testing.T) {
 			requestLine(t, 2, "initialize", map[string]any{"protocolVersion": "2025-03-26"}),
 			requestLine(t, 3, "tools/list", nil),
 			requestLine(t, 4, "tools/call", map[string]any{
-				"name": "memory_add",
+				"name": "zmem_add",
 				"arguments": map[string]any{
 					"content":         "remember the cobalt lantern",
 					"type":            "message",
@@ -183,23 +183,23 @@ func TestTools(t *testing.T) {
 				},
 			}),
 			requestLine(t, 5, "tools/call", map[string]any{
-				"name":      "memory_search",
+				"name":      "zmem_search",
 				"arguments": map[string]any{"query": "cobalt", "limit": 5},
 			}),
 			requestLine(t, 6, "tools/call", map[string]any{
-				"name":      "memory_get",
+				"name":      "zmem_get",
 				"arguments": map[string]any{"id": "atom 1"},
 			}),
 			requestLine(t, 7, "tools/call", map[string]any{
-				"name":      "memory_list",
+				"name":      "zmem_list",
 				"arguments": map[string]any{"limit": 2, "include_inactive": true},
 			}),
 			requestLine(t, 8, "tools/call", map[string]any{
-				"name":      "memory_update",
+				"name":      "zmem_update",
 				"arguments": map[string]any{"id": "atom-1", "status": "deleted"},
 			}),
 			requestLine(t, 9, "tools/call", map[string]any{
-				"name":      "memory_delete",
+				"name":      "zmem_delete",
 				"arguments": map[string]any{"id": "atom-1"},
 			}),
 		}, "")
@@ -231,7 +231,7 @@ func TestTools(t *testing.T) {
 
 		add := decodeToolResult(t, responses[3])
 		if add.IsError || !add.Envelope.OK {
-			t.Fatalf("memory_add result = %#v", add)
+			t.Fatalf("zmem_add result = %#v", add)
 		}
 		var added struct {
 			Atoms []struct {
@@ -241,12 +241,12 @@ func TestTools(t *testing.T) {
 		}
 		decodeData(t, add.Envelope.Data, &added)
 		if len(added.Atoms) != 1 || added.Atoms[0].ID != "atom-1" {
-			t.Fatalf("memory_add data = %#v", added)
+			t.Fatalf("zmem_add data = %#v", added)
 		}
 
 		search := decodeToolResult(t, responses[4])
 		if search.IsError || !search.Envelope.OK {
-			t.Fatalf("memory_search result = %#v", search)
+			t.Fatalf("zmem_search result = %#v", search)
 		}
 		var hits struct {
 			Hits []struct {
@@ -255,12 +255,12 @@ func TestTools(t *testing.T) {
 		}
 		decodeData(t, search.Envelope.Data, &hits)
 		if len(hits.Hits) != 1 || hits.Hits[0].ID != "atom-1" {
-			t.Fatalf("memory_search data = %#v", hits)
+			t.Fatalf("zmem_search data = %#v", hits)
 		}
 
 		get := decodeToolResult(t, responses[5])
 		if get.IsError || !get.Envelope.OK {
-			t.Fatalf("memory_get result = %#v", get)
+			t.Fatalf("zmem_get result = %#v", get)
 		}
 		var fetched struct {
 			Atom struct {
@@ -269,12 +269,12 @@ func TestTools(t *testing.T) {
 		}
 		decodeData(t, get.Envelope.Data, &fetched)
 		if fetched.Atom.ID != "atom 1" {
-			t.Fatalf("memory_get atom id = %q, want atom 1", fetched.Atom.ID)
+			t.Fatalf("zmem_get atom id = %q, want atom 1", fetched.Atom.ID)
 		}
 
 		list := decodeToolResult(t, responses[6])
 		if list.IsError || !list.Envelope.OK {
-			t.Fatalf("memory_list result = %#v", list)
+			t.Fatalf("zmem_list result = %#v", list)
 		}
 		var listed struct {
 			Atoms []struct {
@@ -283,12 +283,12 @@ func TestTools(t *testing.T) {
 		}
 		decodeData(t, list.Envelope.Data, &listed)
 		if len(listed.Atoms) != 2 {
-			t.Fatalf("memory_list atoms = %d, want 2", len(listed.Atoms))
+			t.Fatalf("zmem_list atoms = %d, want 2", len(listed.Atoms))
 		}
 
 		update := decodeToolResult(t, responses[7])
 		if update.IsError || !update.Envelope.OK {
-			t.Fatalf("memory_update result = %#v", update)
+			t.Fatalf("zmem_update result = %#v", update)
 		}
 		var updated struct {
 			Atom struct {
@@ -297,12 +297,12 @@ func TestTools(t *testing.T) {
 		}
 		decodeData(t, update.Envelope.Data, &updated)
 		if updated.Atom.Status != "deleted" {
-			t.Fatalf("memory_update status = %q, want deleted", updated.Atom.Status)
+			t.Fatalf("zmem_update status = %q, want deleted", updated.Atom.Status)
 		}
 
 		deleteResult := decodeToolResult(t, responses[8])
 		if deleteResult.IsError || !deleteResult.Envelope.OK {
-			t.Fatalf("memory_delete result = %#v", deleteResult)
+			t.Fatalf("zmem_delete result = %#v", deleteResult)
 		}
 		var deleted struct {
 			Atom struct {
@@ -311,7 +311,7 @@ func TestTools(t *testing.T) {
 		}
 		decodeData(t, deleteResult.Envelope.Data, &deleted)
 		if deleted.Atom.Status != "deleted" {
-			t.Fatalf("memory_delete status = %q, want deleted", deleted.Atom.Status)
+			t.Fatalf("zmem_delete status = %q, want deleted", deleted.Atom.Status)
 		}
 
 		calls := daemon.recorded()
@@ -369,13 +369,13 @@ func TestTools(t *testing.T) {
 
 		writeRuntime(t, home, addr, map[string]string{"main": firstToken})
 		first := runBridge(t, home, requestLine(t, 1, "tools/call", map[string]any{
-			"name":      "memory_get",
+			"name":      "zmem_get",
 			"arguments": map[string]any{"id": "atom-1"},
 		}))
 
 		writeRuntime(t, home, addr, map[string]string{"main": secondToken})
 		second := runBridge(t, home, requestLine(t, 2, "tools/call", map[string]any{
-			"name":      "memory_get",
+			"name":      "zmem_get",
 			"arguments": map[string]any{"id": "atom-2"},
 		}))
 
@@ -411,10 +411,10 @@ func TestTools(t *testing.T) {
 		writeRuntime(t, home, addr, map[string]string{"main": testToken})
 
 		input := requestLine(t, 1, "tools/call", map[string]any{
-			"name":      "memory_search",
+			"name":      "zmem_search",
 			"arguments": map[string]any{"query": "anything"},
 		}) + requestLine(t, 2, "tools/call", map[string]any{
-			"name":      "memory_list",
+			"name":      "zmem_list",
 			"arguments": map[string]any{},
 		})
 
@@ -435,7 +435,7 @@ func TestTools(t *testing.T) {
 			}
 		}
 
-		for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm"} {
+		for _, name := range []string{"zmem.db", "zmem.db-wal", "zmem.db-shm"} {
 			if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
 				t.Fatalf("%s exists after daemon-down calls; the MCP process must not open the store", name)
 			}
@@ -462,7 +462,7 @@ func TestTools(t *testing.T) {
 					}
 				}
 				responses := runBridge(t, home, requestLine(t, 1, "tools/call", map[string]any{
-					"name":      "memory_list",
+					"name":      "zmem_list",
 					"arguments": map[string]any{"limit": 1},
 				}))
 				if len(responses) != 1 {
@@ -487,7 +487,7 @@ func TestTools(t *testing.T) {
 			`{"jsonrpc":"2.0","id":6,"method":"tools/list","params":"bad"}`,
 			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 			`{"jsonrpc":"2.0","method":"some/notification"}`,
-			`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"memory_add","arguments":{}}}`,
+			`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"zmem_add","arguments":{}}}`,
 			`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nope","arguments":{}}}`,
 			`{"jsonrpc":"2.0","id":11,"method":"tools/list"}`,
 		}, "\n") + "\n"
@@ -625,12 +625,12 @@ func requireSixTools(t *testing.T, response rpcResponse) {
 		name     string
 		required []string
 	}{
-		{"memory_add", []string{"content"}},
-		{"memory_search", []string{"query"}},
-		{"memory_get", []string{"id"}},
-		{"memory_list", nil},
-		{"memory_update", []string{"id", "status"}},
-		{"memory_delete", []string{"id"}},
+		{"zmem_add", []string{"content"}},
+		{"zmem_search", []string{"query"}},
+		{"zmem_get", []string{"id"}},
+		{"zmem_list", nil},
+		{"zmem_update", []string{"id", "status"}},
+		{"zmem_delete", []string{"id"}},
 	}
 	for index, expected := range want {
 		tool := result.Tools[index]

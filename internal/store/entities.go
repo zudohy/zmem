@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Entity store errors. Callers match these with errors.Is; domain validation

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // TestNormalizePredicates covers the predicate registry policy, cardinality and

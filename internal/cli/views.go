@@ -3,8 +3,8 @@ package cli
 import (
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/retrieval"
+	"zmem/internal/domain"
+	"zmem/internal/retrieval"
 )
 
 // entityRefJSON mirrors the daemon's atom entity reference shape.

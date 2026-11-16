@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/pipeline"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/pipeline"
+	"zmem/internal/store"
 )
 
 // atomSummaryView is the compact atom projection returned by the CLI-oriented

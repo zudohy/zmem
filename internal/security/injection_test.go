@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/retrieval"
+	"zmem/internal/domain"
+	"zmem/internal/retrieval"
 )
 
 // TestPromptInjectionFenced stores a tool-trust atom whose text is an

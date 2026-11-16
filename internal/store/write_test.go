@@ -14,7 +14,7 @@ import (
 
 func TestPragmasTxSeq(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 
 	s, err := Open(path)
 	if err != nil {
@@ -144,7 +144,7 @@ VALUES ('atom-seq', 'ns-seq', 'created', ?)`, i)
 
 func TestConcurrentWriters(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 
 	s, err := Open(path)
 	if err != nil {
@@ -245,7 +245,7 @@ SELECT MIN(seq), MAX(seq), COUNT(DISTINCT seq), COUNT(*) FROM memory_events`).
 
 func TestWriteTxRollback(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 
 	s, err := Open(path)
 	if err != nil {
@@ -284,7 +284,7 @@ func TestWriteTxRollback(t *testing.T) {
 
 func TestReadDuringWrite(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 
 	s, err := Open(path)
 	if err != nil {

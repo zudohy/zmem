@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // TestConcurrentWriters proves the daemon serializes handler writes, keeps

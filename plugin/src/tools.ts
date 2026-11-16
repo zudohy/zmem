@@ -2,7 +2,7 @@ import { tool } from "@opencode-ai/plugin";
 import { createMemoryClient, runTool } from "./runtime";
 
 export const tools = {
-  memory_add: tool({
+  zmem_add: tool({
     description:
       "Store a durable memory atom in the local memory daemon. Use for facts, preferences, decisions, and learnings worth recalling later.",
     args: {
@@ -31,7 +31,7 @@ export const tools = {
     },
   }),
 
-  memory_search: tool({
+  zmem_search: tool({
     description:
       "Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores.",
     args: {
@@ -48,7 +48,7 @@ export const tools = {
     },
   }),
 
-  memory_get: tool({
+  zmem_get: tool({
     description: "Fetch one memory atom by its exact id.",
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id"),
@@ -58,7 +58,7 @@ export const tools = {
     },
   }),
 
-  memory_list: tool({
+  zmem_list: tool({
     description:
       "List memory atoms visible to the current agent, optionally including inactive atoms.",
     args: {
@@ -78,7 +78,7 @@ export const tools = {
     },
   }),
 
-  memory_update: tool({
+  zmem_update: tool({
     description:
       "Change a memory atom's lifecycle status. Use deleted to forget, expired to retire, or active to restore.",
     args: {
@@ -94,7 +94,7 @@ export const tools = {
     },
   }),
 
-  memory_delete: tool({
+  zmem_delete: tool({
     description: "Soft-delete a memory atom by id.",
     args: {
       id: tool.schema.string().min(1).describe("Memory atom id"),

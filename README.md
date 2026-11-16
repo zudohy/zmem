@@ -1,6 +1,6 @@
-# memory-core
+# zmem
 
-Local-first memory system for coding agents. One Go binary, `mem`, carries the
+Local-first memory system for coding agents. One Go binary, `zmem`, carries the
 CLI, the daemon, the REST API, the MCP stdio bridge, the write pipeline, hybrid
 retrieval, and the SQLite store. The companion OpenCode TypeScript plugin adds
 memory tools and capture hooks. There is no second service runtime and no
@@ -31,37 +31,37 @@ The test suite covers the packages in this repository. That is not a claim of
 exhaustive coverage, and the documented commands are verified separately by
 `scripts/verify-docs.ps1`.
 
-Public write paths (`mem add`, `POST /v1/atoms`, and the `memory_add` tool)
+Public write paths (`zmem add`, `POST /v1/atoms`, and the `zmem_add` tool)
 accept an explicit visibility of `private`, `namespace` (the default), or
 `global`. Unknown values are rejected instead of being silently stored as
 `namespace`.
 
 ## Quick start
 
-Install a release binary or build from source first, then put `mem` on `PATH`.
-The quick start below assumes a disposable shell and an optional `MEM_HOME`.
+Install a release binary or build from source first, then put `zmem` on `PATH`.
+The quick start below assumes a disposable shell and an optional `ZMEM_HOME`.
 Every command in the tagged block runs verbatim in
 `scripts/verify-docs.ps1` against a temporary memory home.
 
 ```powershell verify
-mem init
-mem daemon start
-$status = mem daemon status --json | ConvertFrom-Json
+zmem init
+zmem daemon start
+$status = zmem daemon status --json | ConvertFrom-Json
 if (-not $status.running) { throw 'daemon is not running' }
-$add = mem add "Alice prefers dark mode" --json | ConvertFrom-Json
+$add = zmem add "Alice prefers dark mode" --json | ConvertFrom-Json
 $atom = $add.atoms[0].id
-mem search "dark mode" --json
-mem get $atom --json
-mem list --json
-mem update $atom --status expired --json
-mem update $atom --status active --json
-mem delete $atom --json
-mem update $atom --status active --json
-mem daemon stop
+zmem search "dark mode" --json
+zmem get $atom --json
+zmem list --json
+zmem update $atom --status expired --json
+zmem update $atom --status active --json
+zmem delete $atom --json
+zmem update $atom --status active --json
+zmem daemon stop
 ```
 
-The default home is `~/.memory-core`. Set `MEM_HOME` or pass `--home <dir>` to
-use another directory. Precedence is `--home`, then `MEM_HOME`, then the user
+The default home is `~/.zmem`. Set `ZMEM_HOME` or pass `--home <dir>` to
+use another directory. Precedence is `--home`, then `ZMEM_HOME`, then the user
 home default.
 
 For installation, daemon management, export and import, the OpenCode plugin,
@@ -73,7 +73,7 @@ model, exact dependency allowlist, and residual risks, read
 ## Layout
 
 ```text
-cmd/mem/            single binary entrypoint
+cmd/zmem/            single binary entrypoint
 internal/cli/       command surface, daemon client, locks, home resolution
 internal/config/    reserved for configuration loading
 internal/daemon/    HTTP/TLS API (loopback by default), auth, tenancy, writer queue
@@ -100,7 +100,7 @@ because the binary is pure Go with `CGO_ENABLED=0`.
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
-.\dist\mem.exe --version
+.\dist\zmem.exe --version
 ```
 
 The release script cross-compiles six binaries, packs the plugin, and writes

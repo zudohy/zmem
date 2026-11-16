@@ -19,19 +19,19 @@ import (
 	"syscall"
 	"time"
 
-	"memory-core/internal/daemon"
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/daemon"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
-// home file names. RuntimeConfig, memory.db, mem.lock, daemon.pid, and
+// home file names. RuntimeConfig, zmem.db, zmem.lock, daemon.pid, and
 // daemon.log are the whole on-disk contract.
 const (
 	runtimeFileName = "runtime.json"
-	databaseName    = "memory.db"
+	databaseName    = "zmem.db"
 	pidFileName     = "daemon.pid"
 	logFileName     = "daemon.log"
-	lockFileName    = "mem.lock"
+	lockFileName    = "zmem.lock"
 
 	// attachTimeout bounds how long a daemon that lost the lock race waits for
 	// the winner to publish a healthy runtime.json.
@@ -161,7 +161,7 @@ func (a *app) loadRuntime() (daemon.RuntimeConfig, bool, error) {
 		return daemon.RuntimeConfig{}, false, nil
 	}
 	return daemon.RuntimeConfig{}, false,
-		failf("runtime_invalid", "runtime.json is invalid; re-run mem init or remove it")
+		failf("runtime_invalid", "runtime.json is invalid; re-run zmem init or remove it")
 }
 
 // runtimeAddr resolves the configured address with the daemon default.
@@ -201,7 +201,7 @@ func (a *app) httpIfHealthy() (*httpBackend, error) {
 	}
 	token := strings.TrimSpace(cfg.Agents[defaultAgent])
 	if token == "" {
-		return nil, failf("runtime_invalid", "runtime.json has no token for agent %s; re-run mem init", defaultAgent)
+		return nil, failf("runtime_invalid", "runtime.json has no token for agent %s; re-run zmem init", defaultAgent)
 	}
 	return newHTTPBackend(baseURL, token), nil
 }
@@ -222,11 +222,11 @@ func (a *app) openData() (*dataMode, error) {
 		return nil, failf("store_unavailable", "memory store could not be inspected")
 	}
 	if !exists {
-		return nil, failf("not_initialized", "memory home is not initialized; run mem init")
+		return nil, failf("not_initialized", "memory home is not initialized; run zmem init")
 	}
 	st, err := store.Open(a.dbPath())
 	if err != nil {
-		return nil, failf("store_unavailable", "memory store could not be opened; run mem doctor")
+		return nil, failf("store_unavailable", "memory store could not be opened; run zmem doctor")
 	}
 	return &dataMode{store: st}, nil
 }
@@ -385,7 +385,7 @@ func cmdDaemonStart(a *app, args []string) error {
 		return err
 	}
 	if !hasRuntime {
-		return failf("not_initialized", "memory home is not initialized; run mem init")
+		return failf("not_initialized", "memory home is not initialized; run zmem init")
 	}
 	baseURL := runtimeBaseURL(cfg)
 	if healthy(baseURL) {
@@ -400,7 +400,7 @@ func cmdDaemonStart(a *app, args []string) error {
 
 	executable, err := os.Executable()
 	if err != nil {
-		return failf("start_failed", "mem executable could not be located")
+		return failf("start_failed", "zmem executable could not be located")
 	}
 	logFile, err := os.OpenFile(a.logPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -477,17 +477,17 @@ func cmdDaemonStop(a *app, args []string) error {
 		if hasRuntime && healthy(runtimeBaseURL(cfg)) {
 			return failf("stop_failed", "daemon is running but its pid is unknown; stop it manually")
 		}
-		return failf("not_running", "daemon is not running; start it with mem daemon start")
+		return failf("not_running", "daemon is not running; start it with zmem daemon start")
 	}
 
 	process, err := os.FindProcess(pid)
 	if err != nil {
 		_ = os.Remove(a.pidPath())
-		return failf("not_running", "daemon is not running (stale pid %d); start it with mem daemon start", pid)
+		return failf("not_running", "daemon is not running (stale pid %d); start it with zmem daemon start", pid)
 	}
 	if err := process.Kill(); err != nil {
 		_ = os.Remove(a.pidPath())
-		return failf("not_running", "daemon is not running (stale pid %d); start it with mem daemon start", pid)
+		return failf("not_running", "daemon is not running (stale pid %d); start it with zmem daemon start", pid)
 	}
 	_ = os.Remove(a.pidPath())
 
@@ -518,10 +518,10 @@ func runDaemonForeground(a *app, options daemonOptions) error {
 		return err
 	}
 	if !hasRuntime {
-		return failf("not_initialized", "memory home is not initialized; run mem init")
+		return failf("not_initialized", "memory home is not initialized; run zmem init")
 	}
 	if !hasAgentToken(cfg.Agents) {
-		return failf("runtime_invalid", "runtime.json has no agent token; re-run mem init")
+		return failf("runtime_invalid", "runtime.json has no agent token; re-run zmem init")
 	}
 
 	certFile := options.TLSCertFile

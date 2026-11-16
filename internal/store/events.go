@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // Event log errors. Callers match these with errors.Is; validation errors from

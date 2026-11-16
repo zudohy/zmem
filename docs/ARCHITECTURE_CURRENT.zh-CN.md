@@ -1,4 +1,4 @@
-# memory-core 当前架构
+# zmem 当前架构
 
 本文是当前代码的架构说明，替代 `ARCHITECTURE_DIAGRAM.md` 中已经过时的 atomizer / reextract 版本。
 
@@ -27,14 +27,14 @@
 flowchart LR
     Dev["开发者 / 运维人员"]
     Agent["OpenCode 2.2.1\n主 Agent + 子 Agent"]
-    Plugin["memory-core 插件\nV2 server.ts"]
-    CLI["mem CLI"]
+    Plugin["zmem 插件\nV2 server.ts"]
+    CLI["zmem CLI"]
     MCPClient["MCP 客户端"]
-    MCPServer["mem mcp --stdio"]
-    UI["Memory Inspector\n127.0.0.1:7718"]
-    Daemon["mem daemon\n127.0.0.1:7717\nHTTP 或 TLS"]
+    MCPServer["zmem mcp --stdio"]
+    UI["zmem Inspector\n127.0.0.1:7718"]
+    Daemon["zmem daemon\n127.0.0.1:7717\nHTTP 或 TLS"]
     LLM["OpenAI 兼容 LLM\nArk / 本地端点"]
-    DB[("memory.db\nSQLite WAL + FTS5")]
+    DB[("zmem.db\nSQLite WAL + FTS5")]
     Archive[(".mem 归档")]
 
     Dev --> CLI
@@ -81,7 +81,7 @@ flowchart TB
         OC --> Tools
     end
 
-    subgraph Binary["mem 二进制"]
+    subgraph Binary["zmem 二进制"]
         CLI["CLI\ninit / add / search / get / list\nupdate / delete / export / import\ndoctor / prune / daemon / mcp / ui"]
         Serve["daemon server"]
         MCP["MCP stdio 桥"]
@@ -108,18 +108,18 @@ flowchart TB
         Writer --> Core
     end
 
-    subgraph Store["MEM_HOME"]
-        SQLite[("memory.db\nSQLite WAL + FTS5")]
+    subgraph Store["ZMEM_HOME"]
+        SQLite[("zmem.db\nSQLite WAL + FTS5")]
         Runtime["runtime.json\naddr/url + 每 Agent token"]
-        Lock["mem.lock"]
+        Lock["zmem.lock"]
         Log["daemon.log"]
         Trace["plugin-probe.json\nplugin-trace.jsonl"]
         Archive[(".mem 归档")]
     end
 
-    Plugin["memory-core 插件"]
+    Plugin["zmem 插件"]
     LLM["LLM Provider"]
-    Inspector["Memory Inspector UI"]
+    Inspector["zmem Inspector UI"]
 
     Hooks --> Plugin
     Tools --> Plugin
@@ -267,8 +267,8 @@ flowchart LR
 sequenceDiagram
     autonumber
     participant OC as OpenCode 会话
-    participant P as memory-core 插件
-    participant D as mem daemon
+    participant P as zmem 插件
+    participant D as zmem daemon
     participant A as admission
     participant Q as 提取队列
     participant W as 提取 worker
@@ -307,8 +307,8 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant OC as OpenCode 会话
-    participant P as memory-core 插件
-    participant D as mem daemon
+    participant P as zmem 插件
+    participant D as zmem daemon
     participant N as query 归一化
     participant F as FTS5 lane
     participant E as entity lane
@@ -350,9 +350,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    Tool["memory_add / memory_search\nmemory_get / memory_list\nmemory_update / memory_delete"]
-    CLI["mem CLI"]
-    MCP["mem mcp --stdio"]
+    Tool["zmem_add / zmem_search\nzmem_get / zmem_list\nzmem_update / zmem_delete"]
+    CLI["zmem CLI"]
+    MCP["zmem mcp --stdio"]
     API["/v1/* REST API"]
     Writer["写队列"]
     Store[("SQLite")]
@@ -559,7 +559,7 @@ erDiagram
 | 归档 | `.mem` 导出/导入 | SQLite 快照 + manifest |
 | 状态 | doctor / integrity / counts | 无云端 |
 | 客户端 | CLI、REST、MCP stdio、OpenCode 插件、UI | 单二进制 + 插件 |
-| UI | 通过 `/api` 代理的 Memory Inspector | 只读 |
+| UI | 通过 `/api` 代理的 zmem Inspector | 只读 |
 
 ---
 
@@ -577,7 +577,7 @@ erDiagram
 | 自动上下文注入 | 自研，参考 Supermemory 思路 |
 | core memory 概念 | 参考 Letta，尚未实现为一等 core block |
 | OpenCode hooks/tools | 基于 `@opencode-ai/plugin` 自研 |
-| UI | 自研 Memory Inspector；ECharts/D3 是内置前端库 |
+| UI | 自研 zmem Inspector；ECharts/D3 是内置前端库 |
 
 ---
 

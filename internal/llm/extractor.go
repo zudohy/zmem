@@ -198,7 +198,7 @@ func stripCodeFence(raw string) string {
 	return strings.TrimSpace(raw)
 }
 
-const systemPrompt = `你是 memory-core 的中文记忆抽取器，参考 Graphiti 的实体和关系抽取方式。
+const systemPrompt = `你是 zmem 的中文记忆抽取器，参考 Graphiti 的实体和关系抽取方式。
 只从用户输入或明确导入的项目资料中抽取长期有用的记忆。
 忽略命令、工具日志、代码块、URL、临时状态、寒暄和重复内容。
 不要从 assistant、tool、system 内容推断用户偏好。

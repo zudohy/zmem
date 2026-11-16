@@ -1,11 +1,11 @@
-import { MemoryCorePlugin } from "./index";
-import { createMemoryCoreServerPlugin } from "./server";
+import { ZmemPlugin } from "./index";
+import { createZmemServerPlugin } from "./server";
 
-const serverPlugin = createMemoryCoreServerPlugin();
+const serverPlugin = createZmemServerPlugin();
 
 export default {
-  id: "memory-core",
-  server: MemoryCorePlugin,
+  id: "zmem",
+  server: ZmemPlugin,
   setup: (context: Parameters<typeof serverPlugin.setup>[0]) =>
     serverPlugin.setup(context),
   effect: (context: Parameters<typeof serverPlugin.setup>[0]) =>

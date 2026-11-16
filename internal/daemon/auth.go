@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // authenticate resolves a bearer token to the agent that owns it. Configured
@@ -121,7 +121,7 @@ func (s *Server) requireOperator(w http.ResponseWriter, agent authenticatedAgent
 // writeUnauthorized writes the single 401 response used by every authentication
 // failure, with the standard bearer challenge.
 func writeUnauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Bearer realm="memory-core"`)
+	w.Header().Set("WWW-Authenticate", `Bearer realm="zmem"`)
 	writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
 }
 

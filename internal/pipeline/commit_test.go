@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 const (
@@ -499,7 +499,7 @@ func TestDedupConflictSupersede(t *testing.T) {
 
 func openCommitTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.Open(filepath.Join(t.TempDir(), "memory.db"))
+	s, err := store.Open(filepath.Join(t.TempDir(), "zmem.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

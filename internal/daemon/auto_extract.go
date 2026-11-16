@@ -3,7 +3,7 @@ package daemon
 import (
 	"context"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 const extractionQueueSize = 64

@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/export"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/export"
+	"zmem/internal/store"
 )
 
 // secretFixture is the shared capture used by the happy-path, persistence,
@@ -93,7 +93,7 @@ type testEnv struct {
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 	s, err := store.Open(path)
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
@@ -697,7 +697,7 @@ func decodeJSONMap(t *testing.T, label, raw string) map[string]string {
 	return values
 }
 
-// extractMemoryDB copies memory.db out of a .mem archive into a temp path.
+// extractMemoryDB copies zmem.db out of a .mem archive into a temp path.
 func extractMemoryDB(t *testing.T, archive string) string {
 	t.Helper()
 	reader, err := zip.OpenReader(archive)
@@ -707,34 +707,34 @@ func extractMemoryDB(t *testing.T, archive string) string {
 	defer func() { _ = reader.Close() }()
 
 	for _, file := range reader.File {
-		if file.Name != "memory.db" {
+		if file.Name != "zmem.db" {
 			continue
 		}
 		source, err := file.Open()
 		if err != nil {
-			t.Fatalf("open archived memory.db: %v", err)
+			t.Fatalf("open archived zmem.db: %v", err)
 		}
-		destination := filepath.Join(t.TempDir(), "memory.db")
+		destination := filepath.Join(t.TempDir(), "zmem.db")
 		target, err := os.Create(destination)
 		if err != nil {
 			_ = source.Close()
-			t.Fatalf("create extracted memory.db: %v", err)
+			t.Fatalf("create extracted zmem.db: %v", err)
 		}
 		_, copyErr := io.Copy(target, source)
 		targetCloseErr := target.Close()
 		sourceCloseErr := source.Close()
 		if copyErr != nil {
-			t.Fatalf("copy archived memory.db: %v", copyErr)
+			t.Fatalf("copy archived zmem.db: %v", copyErr)
 		}
 		if targetCloseErr != nil {
-			t.Fatalf("close extracted memory.db: %v", targetCloseErr)
+			t.Fatalf("close extracted zmem.db: %v", targetCloseErr)
 		}
 		if sourceCloseErr != nil {
-			t.Fatalf("close archived memory.db entry: %v", sourceCloseErr)
+			t.Fatalf("close archived zmem.db entry: %v", sourceCloseErr)
 		}
 		return destination
 	}
-	t.Fatal("archive has no memory.db entry")
+	t.Fatal("archive has no zmem.db entry")
 	return ""
 }
 

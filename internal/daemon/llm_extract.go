@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/llm"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/llm"
+	"zmem/internal/store"
 )
 
 func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent authenticatedAgent, visibility domain.Visibility, result llm.Result) ([]store.AtomCommitResult, int, error) {

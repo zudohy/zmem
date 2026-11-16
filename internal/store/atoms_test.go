@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 func TestAtomVersionChain(t *testing.T) {
@@ -700,7 +700,7 @@ func TestAtomTrustRounding(t *testing.T) {
 
 func newAtomTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "memory.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "zmem.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

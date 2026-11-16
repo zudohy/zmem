@@ -1,11 +1,11 @@
-# memory-core architecture design
+# zmem architecture design
 
 > Historical V1 view. Current architecture and runtime flows are documented in
 > [`ARCHITECTURE_CURRENT.md`](ARCHITECTURE_CURRENT.md). This file still mentions
 > the removed rule atomizer, reextract, and the old 50 ms plugin budget.
 
 This document is the implementation-oriented architecture view of the
-`memory-core` v1 delivered at commit `471cfe3`. It complements
+`zmem` v1 delivered at commit `471cfe3`. It complements
 `../ARCHITECTURE.md` with runtime topology, component boundaries, write/read
 sequences, the data model, lifecycle states, and trust boundaries.
 
@@ -13,8 +13,8 @@ The diagrams are Mermaid. GitHub renders them directly in this file. The same
 information is also provided as tables so the document remains useful in a
 plain-text viewer.
 
-- Binary: `mem` (Go, `CGO_ENABLED=0`)
-- Local state: `MEM_HOME/memory.db` (SQLite WAL + FTS5)
+- Binary: `zmem` (Go, `CGO_ENABLED=0`)
+- Local state: `ZMEM_HOME/zmem.db` (SQLite WAL + FTS5)
 - Daemon: loopback HTTP by default, opt-in TLS for a remote bind
 - OpenCode plugin: `plugin/` (V1 `index.ts`, V2 `server.ts`)
 - External services: none (no Postgres, Neo4j, Redis, Docker, or cloud sync)
@@ -27,19 +27,19 @@ plain-text viewer.
 flowchart LR
     Dev["Developer / operator"] --> OC["OpenCode host\nmain agent + subagents"]
 
-    OC --> Plugin["memory-core plugin\nV1 index.ts\nV2 server.ts"]
-    CLI["mem CLI"] --> Daemon["mem daemon\nREST API + TLS opt-in"]
-    MCPClient["MCP client"] --> MCP["mem mcp --stdio\nnewline JSON-RPC"]
+    OC --> Plugin["zmem plugin\nV1 index.ts\nV2 server.ts"]
+    CLI["zmem CLI"] --> Daemon["zmem daemon\nREST API + TLS opt-in"]
+    MCPClient["MCP client"] --> MCP["zmem mcp --stdio\nnewline JSON-RPC"]
     Remote["Remote client"] -->|"HTTPS + per-agent token"| Daemon
 
     Plugin -->|"HTTP + bearer token\nloopback by default"| Daemon
     MCP -->|"HTTP + bearer token"| Daemon
-    Plugin --> Runtime["MEM_HOME/runtime.json\naddr/url + agent tokens"]
+    Plugin --> Runtime["ZMEM_HOME/runtime.json\naddr/url + agent tokens"]
     CLI --> Runtime
     MCP --> Runtime
 
     Daemon --> Core["Core engine\npipeline / retrieval / lifecycle / jobs"]
-    Core --> DB[("MEM_HOME/memory.db\nSQLite WAL + FTS5")]
+    Core --> DB[("ZMEM_HOME/zmem.db\nSQLite WAL + FTS5")]
     Core --> Archive[".mem export/import\nVACUUM INTO + manifest"]
 
     subgraph Host["Same machine by default"]
@@ -63,7 +63,7 @@ Key points:
   database while a healthy daemon is using it.
 - The plugin reads `runtime.json` on every request so token rotation and URL
   changes are picked up without reloading the plugin.
-- `mem mcp --stdio` is a thin local bridge; it does not own a second database.
+- `zmem mcp --stdio` is a thin local bridge; it does not own a second database.
 - A remote bind is rejected unless TLS is configured. Loopback remains the
   default.
 
@@ -82,7 +82,7 @@ flowchart TB
         OClient -->|"HTTP / HTTPS"| Daemon
     end
 
-    subgraph MemBinary["mem binary (single executable)"]
+    subgraph MemBinary["zmem binary (single executable)"]
         Cli["CLI commands\ninit/add/search/get/list/update/delete\nexport/import/reextract/prune/doctor"]
         Serve["daemon subcommand\nforeground server + lock"]
         Mcp["mcp subcommand\nstdio JSON-RPC"]
@@ -91,7 +91,7 @@ flowchart TB
         Mcp -->|"HTTP"| Serve
     end
 
-    subgraph Daemon["mem daemon process"]
+    subgraph Daemon["zmem daemon process"]
         HTTP["HTTP server\n127.0.0.1:7717\nor TLS listener"]
         Auth["auth + spoof rejection\nagent id from token"]
         Access["tenancy + visibility\n+ shares"]
@@ -110,12 +110,12 @@ flowchart TB
         Lifecycle --> Store
     end
 
-    subgraph Storage["MEM_HOME"]
+    subgraph Storage["ZMEM_HOME"]
         Store["SQLite store\nWAL + FTS5"]
-        DBFile[("memory.db")]
-        WAL[("memory.db-wal / -shm")]
+        DBFile[("zmem.db")]
+        WAL[("zmem.db-wal / -shm")]
         Runtime["runtime.json\naddr/url + tokens"]
-        Lock["mem.lock"]
+        Lock["zmem.lock"]
         Log["daemon.log"]
         ExportFile[(".mem archive")]
         Store --> DBFile
@@ -141,17 +141,17 @@ adds SQLite `BEGIN IMMEDIATE` and a process-wide write mutex.
 
 ---
 
-## 3. `mem` binary component map
+## 3. `zmem` binary component map
 
 ```mermaid
 flowchart LR
-    subgraph Entry["cmd/mem"]
+    subgraph Entry["cmd/zmem"]
         Main["main.go\nparse args -> cli.Run"]
     end
 
     subgraph CLI["internal/cli"]
         Cmd["command dispatch"]
-        Home["home resolution\n--home > MEM_HOME > ~/.memory-core"]
+        Home["home resolution\n--home > ZMEM_HOME > ~/.zmem"]
         Lock["exclusive daemon lock"]
         Client["HTTP client\nbase URL + token"]
         Detach["daemon start/stop/status"]
@@ -238,8 +238,8 @@ flowchart LR
 
 ## 4. Write path (capture -> durable atom)
 
-The same pipeline is used by `POST /v1/atoms`, `mem add`, and the plugin's
-`memory_add` tool. `POST /v1/events` performs admission only; it does not create
+The same pipeline is used by `POST /v1/atoms`, `zmem add`, and the plugin's
+`zmem_add` tool. `POST /v1/events` performs admission only; it does not create
 atoms.
 
 ```mermaid
@@ -346,7 +346,7 @@ flowchart LR
         Msg["user / tool events"]
         Hooks["V1 hooks\nchat.message\nexperimental.chat.messages.transform\nexperimental.session.compacting\ntool.execute.after"]
         V2["V2 setup\nsession.prompt\nsession.context\nsession.compaction\ntool.execute.after"]
-        Tools["memory_add / search / get / list / update / delete"]
+        Tools["zmem_add / search / get / list / update / delete"]
     end
 
     subgraph Plugin["plugin/"]
@@ -370,10 +370,10 @@ flowchart LR
     V2H --> Core
     Core --> Runtime
     Core --> Util
-    Core -->|"HTTP + Bearer"| Daemon["mem daemon"]
+    Core -->|"HTTP + Bearer"| Daemon["zmem daemon"]
     Tools --> Runtime
     Runtime -->|"HTTP + Bearer"| Daemon
-    Probe --> Marker["MEM_HOME/plugin-probe.json"]
+    Probe --> Marker["ZMEM_HOME/plugin-probe.json"]
 ```
 
 Behavioral rules:
@@ -582,7 +582,7 @@ stateDiagram-v2
     ACTIVE --> ACTIVE: access / metadata update
     ACTIVE --> SUPERSEDED: newer version or conflict
     ACTIVE --> EXPIRED: expires_at / prune --days / --max-atoms
-    ACTIVE --> DELETED: mem delete
+    ACTIVE --> DELETED: zmem delete
     EXPIRED --> ACTIVE: restore
     DELETED --> ACTIVE: restore
     SUPERSEDED --> [*]
@@ -594,7 +594,7 @@ stateDiagram-v2
 - `--purge-after` only scrubs already-deleted atom content; the atom row,
   `source_event_id`, and all `memory_events` are retained.
 - `source_events` and `memory_events` are never pruned in v1.
-- `mem prune` also removes terminal jobs and orphan embeddings, then checkpoints
+- `zmem prune` also removes terminal jobs and orphan embeddings, then checkpoints
   the WAL and runs `VACUUM`.
 - Re-extraction is a diff/apply over a retained source event; replacement atoms
   preserve the source event's uniform visibility.
@@ -607,8 +607,8 @@ stateDiagram-v2
 flowchart TB
     subgraph OS["Operating-system account boundary"]
         Disk["Disk / backups\nplaintext at rest"]
-        Home["MEM_HOME\nmemory.db + WAL + runtime.json\n+ .mem exports"]
-        Proc["mem daemon\nloopback listener"]
+        Home["ZMEM_HOME\nzmem.db + WAL + runtime.json\n+ .mem exports"]
+        Proc["zmem daemon\nloopback listener"]
     end
 
     subgraph Callers["Callers"]
@@ -634,7 +634,7 @@ Security properties:
 - A subagent can rotate only its own token and manage only its own namespace.
 - Private atoms are owner-only until a read/write share is granted.
 - Loopback is plain HTTP by default; a non-loopback bind requires TLS.
-- `mem doctor` reports `encryption_at_rest: false` and a plaintext warning.
+- `zmem doctor` reports `encryption_at_rest: false` and a plaintext warning.
 - No telemetry, analytics, or cloud sync exists in the normal path.
 - `deps.allow` is an exact committed `go list -m all` allowlist.
 
@@ -645,9 +645,9 @@ Security properties:
 ```mermaid
 flowchart LR
     subgraph Local["Host machine"]
-        Bin["mem.exe / mem\nCGO disabled"]
+        Bin["zmem.exe / mem\nCGO disabled"]
         Plugin["plugin/ (TypeScript)\nBun types + SDK 1.19.5"]
-        Home["MEM_HOME\nportable directory"]
+        Home["ZMEM_HOME\nportable directory"]
         Exports[".mem archive"]
     end
 
@@ -657,13 +657,13 @@ flowchart LR
 
     Bin --> Home
     Plugin --> Bin
-    Exports -->|"mem export / import"| Home
+    Exports -->|"zmem export / import"| Home
     Remote -->|"TLS + per-agent token"| Bin
 ```
 
-- `mem` is a single Go binary for CLI, daemon, REST, and MCP.
-- `MEM_HOME` holds the only durable state; the supported move is
-  `mem export` -> `.mem` -> `mem import` (copy the live directory only with the
+- `zmem` is a single Go binary for CLI, daemon, REST, and MCP.
+- `ZMEM_HOME` holds the only durable state; the supported move is
+  `zmem export` -> `.mem` -> `zmem import` (copy the live directory only with the
   daemon stopped).
 - The plugin is a separate TypeScript package because the host loads it; it is
   not a second service.
@@ -708,7 +708,7 @@ flowchart LR
 
 | Concern | File |
 |---|---|
-| Binary entrypoint | `cmd/mem/main.go` |
+| Binary entrypoint | `cmd/zmem/main.go` |
 | Command surface / lifecycle | `internal/cli/cli.go`, `internal/cli/commands.go`, `internal/cli/home.go` |
 | HTTP/TLS/auth/tenancy | `internal/daemon/server.go`, `config.go`, `auth.go`, `access.go`, `tenancy_handlers.go` |
 | Write pipeline | `internal/pipeline/admission.go`, `atomizer.go`, `normalize.go`, `validate.go`, `commit.go` |

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // decayTestNow is the fixed evaluation instant for every decay case. Using a

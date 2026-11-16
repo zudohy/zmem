@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"memory-core/internal/domain"
+	"zmem/internal/domain"
 )
 
 // AppendAccessAudit appends one accessed memory event that records an

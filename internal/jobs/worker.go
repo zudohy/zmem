@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // Handler executes one claimed job. A returned error is recorded as the job's

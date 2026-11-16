@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"memory-core/internal/daemon"
-	"memory-core/internal/domain"
-	"memory-core/internal/store"
+	"zmem/internal/daemon"
+	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 const (
@@ -38,7 +38,7 @@ const (
 
 // TestDaemonCLIHelper is not a unit test. It is the child half of
 // TestDaemonLockLifecycle: when MEM_CLI_DAEMON_HELPER=1 it enters the real CLI
-// path as `mem --home <home> daemon`, so a winner serves and a loser attaches.
+// path as `zmem --home <home> daemon`, so a winner serves and a loser attaches.
 func TestDaemonCLIHelper(t *testing.T) {
 	if os.Getenv(daemonHelperEnv) != "1" {
 		return

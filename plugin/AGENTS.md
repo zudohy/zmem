@@ -8,7 +8,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 |------|------|-------|
 | Package exports | `package.json` | `"."` -> `src/index.ts` (V1), `"./server"` -> `src/server.ts` (V2) |
 | V1 entry | `src/index.ts` | default async `Plugin`; `config`, `tool: tools`, `...createMemoryHooks()`; bundled `v1/index.js` is the host-facing V1 file |
-| V2 entry | `src/server.ts` | host-level singleton `{id:"memory-core", setup}`; hooks first, then `tool.transform`; setup runs once per host |
+| V2 entry | `src/server.ts` | host-level singleton `{id:"zmem", setup}`; hooks first, then `tool.transform`; setup runs once per host |
 | V1 hooks | `src/hooks.ts` | `chat.message`, `experimental.chat.messages.transform`, `experimental.session.compacting`, `tool.execute.after` |
 | V2 hooks | `src/v2-hooks.ts` | `session.prompt/context/compaction`, `tool.execute.after` |
 | Shared core | `src/hook-core.ts` | capture/context/tool-error, dedupe sets, 800 ms budget, one spawn attempt |
@@ -34,7 +34,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 - Do not ship a tools-only V2 plugin or move hook registration after `tool.transform`.
 - Do not claim V1 hooks are loaded by a V2 host; verify the actual entrypoint.
 - Do not add a second dependency or widen the pinned `@opencode-ai/plugin` 1.19.5 range.
-- Do not mutate global OpenCode/user config or use the real `MEM_HOME` in tests.
+- Do not mutate global OpenCode/user config or use the real `ZMEM_HOME` in tests.
 - Do not run `bun test --concurrent`: tests mutate `process.env` and must stay serial.
 - Do not inject unfenced untrusted text, duplicate the memory block, or write it into stored history.
 - Do not add `InsecureSkipVerify` or any global TLS bypass.
@@ -42,7 +42,7 @@ Separate Bun/TypeScript package loaded by OpenCode. It exposes six memory tools 
 
 ## TESTS
 - `bun:test` only; fake daemon via `Bun.serve({hostname:"127.0.0.1", port:0, fetch})`.
-- Snapshot/restore `MEM_HOME`, `MEMORY_HOME`, `MEMORY_PROBE_PATH`, `OPENCODE_VERSION`, `OPENCODE_CONFIG`; remove temp homes/servers in `afterEach`/`afterAll`.
+- Snapshot/restore `ZMEM_HOME`, `MEMORY_HOME`, `MEMORY_PROBE_PATH`, `OPENCODE_VERSION`, `OPENCODE_CONFIG`; remove temp homes/servers in `afterEach`/`afterAll`.
 - `plugin.test.ts` covers schemas, six tools, token routing, runtime URL precedence, errors, probe, V2 hooks, and idempotent host setup.
 - `hooks.test.ts` covers idempotent capture, once-only injection, fence, compaction, tool errors, fail-open timing, FTS query shaping.
 - Real-host acceptance is in `../scripts/opencode-hooks-smoke.ps1`; it uses temp XDG/config and checks the real config hash.

@@ -4,8 +4,8 @@
     Runs every documented command marked with ```powershell verify.
 
 .DESCRIPTION
-    Builds cmd/mem with CGO_ENABLED=0 into a temporary directory, prepends it to
-    PATH, creates a temporary working directory, and sets MEM_HOME to a fresh
+    Builds cmd/zmem with CGO_ENABLED=0 into a temporary directory, prepends it to
+    PATH, creates a temporary working directory, and sets ZMEM_HOME to a fresh
     temporary home. Every fenced block opened with ```powershell verify in
     README.md and docs/*.md is executed line by line in that isolated
     environment. Blank lines and lines starting with # are skipped. The first
@@ -83,17 +83,17 @@ function Test-LoopbackHealth {
 }
 
 $savedPath = $env:PATH
-$savedMemHome = $env:MEM_HOME
+$savedZmemHome = $env:ZMEM_HOME
 $savedMemoryHome = $env:MEMORY_HOME
 $savedCgo = $env:CGO_ENABLED
 $savedLocation = (Get-Location).Path
 
-$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('memory-core-verify-docs-' + (Get-RandomHex 6))
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('zmem-verify-docs-' + (Get-RandomHex 6))
 $binDir = Join-Path $tempRoot 'bin'
 $workDir = Join-Path $tempRoot 'work'
-$memHome = Join-Path $tempRoot 'home'
-$memExe = Join-Path $binDir 'mem.exe'
-New-Item -ItemType Directory -Force -Path $binDir, $workDir, $memHome | Out-Null
+$zmemHome = Join-Path $tempRoot 'home'
+$zmemExe = Join-Path $binDir 'zmem.exe'
+New-Item -ItemType Directory -Force -Path $binDir, $workDir, $zmemHome | Out-Null
 
 $blocks = New-Object System.Collections.ArrayList
 $executedCommands = 0
@@ -103,13 +103,13 @@ try {
     Push-Location $RepoRoot
     try {
         $env:CGO_ENABLED = '0'
-        $buildOutput = (& go build -o $memExe ./cmd/mem 2>&1 | Out-String).Trim()
+        $buildOutput = (& go build -o $zmemExe ./cmd/zmem 2>&1 | Out-String).Trim()
         $buildExit = $LASTEXITCODE
     } finally {
         Pop-Location
     }
-    if ($buildExit -ne 0 -or -not (Test-Path -LiteralPath $memExe)) {
-        throw "go build ./cmd/mem failed with exit $buildExit`: $buildOutput"
+    if ($buildExit -ne 0 -or -not (Test-Path -LiteralPath $zmemExe)) {
+        throw "go build ./cmd/zmem failed with exit $buildExit`: $buildOutput"
     }
 
     if (Test-LoopbackHealth '127.0.0.1:7717') {
@@ -117,8 +117,8 @@ try {
     }
 
     $env:PATH = "$binDir;$savedPath"
-    $env:MEM_HOME = $memHome
-    $env:MEMORY_HOME = $memHome
+    $env:ZMEM_HOME = $zmemHome
+    $env:MEMORY_HOME = $zmemHome
     Set-Location -LiteralPath $workDir
 
     $docsDir = Join-Path $RepoRoot 'docs'
@@ -262,14 +262,14 @@ try {
     $exitCode = 1
 } finally {
     if (Test-Path -LiteralPath $workDir) {
-        $homesToStop = @($memHome)
+        $homesToStop = @($zmemHome)
         $homesToStop += @(Get-ChildItem -LiteralPath $workDir -Directory -ErrorAction SilentlyContinue |
             Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'runtime.json') } |
             ForEach-Object { $_.FullName })
         foreach ($homePath in ($homesToStop | Select-Object -Unique)) {
-            if (Test-Path -LiteralPath $memExe) {
+            if (Test-Path -LiteralPath $zmemExe) {
                 try {
-                    $null = (& $memExe --home $homePath daemon stop 2>&1 | Out-String)
+                    $null = (& $zmemExe --home $homePath daemon stop 2>&1 | Out-String)
                 } catch {
                 }
             }
@@ -278,7 +278,7 @@ try {
 
     Set-Location -LiteralPath $savedLocation
     Restore-EnvVar -Name 'PATH' -Value $savedPath
-    Restore-EnvVar -Name 'MEM_HOME' -Value $savedMemHome
+    Restore-EnvVar -Name 'ZMEM_HOME' -Value $savedZmemHome
     Restore-EnvVar -Name 'MEMORY_HOME' -Value $savedMemoryHome
     Restore-EnvVar -Name 'CGO_ENABLED' -Value $savedCgo
 

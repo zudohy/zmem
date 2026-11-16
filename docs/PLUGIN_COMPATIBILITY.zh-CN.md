@@ -1,12 +1,12 @@
-# memory-core 插件 V1/V2 兼容性与新机器安装指南
+# zmem 插件 V1/V2 兼容性与新机器安装指南
 
-本文记录 OpenCode V1/V2 接入 memory-core 时实际遇到的问题、根因和解决方案，目标是换电脑或新装环境时可以直接复用，不再重复踩坑。
+本文记录 OpenCode V1/V2 接入 zmem 时实际遇到的问题、根因和解决方案，目标是换电脑或新装环境时可以直接复用，不再重复踩坑。
 
 ## 1. 总体目标
 
 ```text
-一个 memory-core daemon
-一个 memory.db
+一个 zmem daemon
+一个 zmem.db
 多个 OpenCode Host / Agent / 子 Agent 共用
 ```
 
@@ -23,7 +23,7 @@ OpenCode 1.19.5 Host
 
         ↓
 
-C:\Users\<user>\.memory-core\memory.db
+C:\Users\<user>\.zmem\zmem.db
 ```
 
 不要让每个 Agent 启一个 daemon，也不要让每个子 Agent 加载一份插件。
@@ -36,7 +36,7 @@ V2 使用：
 
 ```json
 "plugins": [
-  "D:/memory-stack/memory-core/plugin"
+  "D:/memory-stack/zmem/plugin"
 ]
 ```
 
@@ -45,7 +45,7 @@ V1 使用：
 ```json
 "plugin": [
   "oh-my-openagent@latest",
-  "D:/memory-stack/memory-core/plugin/v1"
+  "D:/memory-stack/zmem/plugin/v1"
 ]
 ```
 
@@ -117,7 +117,7 @@ V2 的 Bun Host 能解析，V1 的 Host 不能。
 不要直接把 V1 指向 TypeScript 包目录，而是构建单文件 V1 入口：
 
 ```powershell
-cd D:\memory-stack\memory-core\plugin
+cd D:\memory-stack\zmem\plugin
 bun run build:v1
 ```
 
@@ -134,7 +134,7 @@ V1 配置指向目录：
 ```json
 "plugin": [
   "oh-my-openagent@latest",
-  "D:/memory-stack/memory-core/plugin/v1"
+  "D:/memory-stack/zmem/plugin/v1"
 ]
 ```
 
@@ -164,7 +164,7 @@ configured plugin path must be a directory
 
 ```ts
 {
-  id: "memory-core",
+  id: "zmem",
   server: MemoryClientPlugin,
   setup: v2Setup,
   effect: v2Setup,
@@ -188,7 +188,7 @@ bun run build:v1
 当前 `plugin/v1/index.js` 应同时满足：
 
 ```text
-p.id === "memory-core"
+p.id === "zmem"
 typeof p.server === "function"
 typeof p.setup === "function"
 typeof p.effect === "function"
@@ -206,7 +206,7 @@ v1_transform_fetch
 v1_transform_injected text_length=517
 ```
 
-模型仍然回答“没有 Memory Inspector 信息”。
+模型仍然回答“没有 zmem Inspector 信息”。
 
 ### 根因
 
@@ -214,7 +214,7 @@ v1_transform_injected text_length=517
 
 ```text
 不要调用任何工具。只根据当前上下文里的记忆回答：
-Memory Inspector 默认监听地址和端口是什么？
+zmem Inspector 默认监听地址和端口是什么？
 只输出地址和端口。
 ```
 
@@ -240,7 +240,7 @@ Memory Inspector 默认监听地址和端口是什么？
 正确查询：
 
 ```text
-Memory Inspector 默认监听地址和端口是什么
+zmem Inspector 默认监听地址和端口是什么
 ```
 
 验证结果：
@@ -259,7 +259,7 @@ V1 的 `experimental.chat.messages.transform` 只在没有 marker 时注入，�
 ### 现象
 
 ```text
-memory_list -> 401
+zmem_list -> 401
 daemonCode: unauthorized
 ```
 
@@ -311,8 +311,8 @@ fallback main 会写入 main 归因
 不会保留 build/general/plan 的 Agent 归因
 ```
 
-新机器正常 `mem init` 默认只有 main，因此不会天然出现 401。  
-复制旧 `.memory-core`，尤其是只复制 `runtime.json` 而不同步 agents 表时，可能复现 401。
+新机器正常 `zmem init` 默认只有 main，因此不会天然出现 401。  
+复制旧 `.zmem`，尤其是只复制 `runtime.json` 而不同步 agents 表时，可能复现 401。
 
 ---
 
@@ -327,10 +327,10 @@ fallback main 会写入 main 归因
 `src/server.ts` 使用 Host 级单例：
 
 ```ts
-export function createMemoryCoreServerPlugin(): V2Plugin {
+export function createZmemServerPlugin(): V2Plugin {
   let setupPromise: Promise<void> | undefined;
   return {
-    id: "memory-core",
+    id: "zmem",
     setup(context) {
       if (setupPromise) return setupPromise;
       setupPromise = initialize(context);
@@ -339,7 +339,7 @@ export function createMemoryCoreServerPlugin(): V2Plugin {
   };
 }
 
-export const memoryCoreServerPlugin = createMemoryCoreServerPlugin();
+export const zmemServerPlugin = createZmemServerPlugin();
 ```
 
 效果：
@@ -376,7 +376,7 @@ setup_reused
 它只表示宿主没有把 resolved config key 暴露给插件。真正的 daemon 地址和 token 来自：
 
 ```text
-~/.memory-core/runtime.json
+~/.zmem/runtime.json
 ```
 
 不要因为 `configKey: unknown` 去改 token 或 daemon 地址。
@@ -408,8 +408,8 @@ ok
 停止并重新启动 daemon 后恢复：
 
 ```powershell
-mem daemon stop
-mem daemon start
+zmem daemon stop
+zmem daemon start
 ```
 
 这说明是旧 daemon 连接的瞬时状态，不是磁盘数据库损坏。重启后：
@@ -423,10 +423,10 @@ integrity: ok
 
 ## 11. 新电脑安装清单
 
-### 1. 安装 mem 二进制
+### 1. 安装 zmem 二进制
 
 ```powershell
-go build -o dist/mem-ui.exe ./cmd/mem
+go build -o dist/zmem-ui.exe ./cmd/zmem
 ```
 
 或使用 release 产物。
@@ -434,7 +434,7 @@ go build -o dist/mem-ui.exe ./cmd/mem
 ### 2. 初始化 memory home
 
 ```powershell
-mem --home "$env:USERPROFILE\.memory-core" init
+zmem --home "$env:USERPROFILE\.zmem" init
 ```
 
 默认只创建 `main` agent。
@@ -442,13 +442,13 @@ mem --home "$env:USERPROFILE\.memory-core" init
 ### 3. 启动唯一 daemon
 
 ```powershell
-mem --home "$env:USERPROFILE\.memory-core" daemon start
+zmem --home "$env:USERPROFILE\.zmem" daemon start
 ```
 
 验证：
 
 ```powershell
-mem --home "$env:USERPROFILE\.memory-core" --json doctor
+zmem --home "$env:USERPROFILE\.zmem" --json doctor
 ```
 
 ### 4. 配置 V2 Host
@@ -457,7 +457,7 @@ mem --home "$env:USERPROFILE\.memory-core" --json doctor
 
 ```json
 "plugins": [
-  "D:/memory-stack/memory-core/plugin"
+  "D:/memory-stack/zmem/plugin"
 ]
 ```
 
@@ -466,7 +466,7 @@ mem --home "$env:USERPROFILE\.memory-core" --json doctor
 构建：
 
 ```powershell
-cd D:\memory-stack\memory-core\plugin
+cd D:\memory-stack\zmem\plugin
 bun run build:v1
 ```
 
@@ -475,7 +475,7 @@ bun run build:v1
 ```json
 "plugin": [
   "oh-my-openagent@latest",
-  "D:/memory-stack/memory-core/plugin/v1"
+  "D:/memory-stack/zmem/plugin/v1"
 ]
 ```
 
@@ -484,13 +484,13 @@ bun run build:v1
 V1 和 V2 都使用：
 
 ```text
-C:\Users\<user>\.memory-core
+C:\Users\<user>\.zmem
 ```
 
 如果设置环境变量：
 
 ```powershell
-$env:MEMORY_HOME = "$env:USERPROFILE\.memory-core"
+$env:MEMORY_HOME = "$env:USERPROFILE\.zmem"
 ```
 
 ### 7. 配置 LLM
@@ -515,8 +515,8 @@ Get-Process OpenCode,opencode-cli -ErrorAction SilentlyContinue |
 ### 检查插件加载
 
 ```powershell
-Get-Content "$env:USERPROFILE\.memory-core\plugin-probe.json" -Raw
-Get-Content "$env:USERPROFILE\.memory-core\plugin-trace.jsonl" -Tail 30
+Get-Content "$env:USERPROFILE\.zmem\plugin-probe.json" -Raw
+Get-Content "$env:USERPROFILE\.zmem\plugin-trace.jsonl" -Tail 30
 ```
 
 V2 期望：
@@ -550,8 +550,8 @@ v1_transform_injected
 ### 检查记忆
 
 ```text
-memory_list
-memory_search("Memory Inspector")
+zmem_list
+zmem_search("zmem Inspector")
 ```
 
 ---
@@ -600,7 +600,7 @@ plugin/v1/package.json   V1 目录包声明
 构建命令：
 
 ```powershell
-cd D:\memory-stack\memory-core\plugin
+cd D:\memory-stack\zmem\plugin
 bun run build:v1
 bun run typecheck
 bun test

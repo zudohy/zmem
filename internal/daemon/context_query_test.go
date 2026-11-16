@@ -24,10 +24,10 @@ func TestContextQueryVariants(t *testing.T) {
 	})
 
 	t.Run("latin question keeps entity words", func(t *testing.T) {
-		variants := contextQueryVariants("How does Memory Inspector work?")
+		variants := contextQueryVariants("How does zmem Inspector work?")
 		joined := strings.ToLower(strings.Join(variants, " "))
-		if !strings.Contains(joined, "memory") || !strings.Contains(joined, "inspector") {
-			t.Fatalf("variants = %v, want memory and inspector", variants)
+		if !strings.Contains(joined, "zmem") || !strings.Contains(joined, "inspector") {
+			t.Fatalf("variants = %v, want zmem and inspector", variants)
 		}
 		if strings.Contains(joined, "how") {
 			t.Fatalf("variants = %v, retained question word", variants)

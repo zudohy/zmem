@@ -21,7 +21,7 @@
   },
   "files": [
     {
-      "name": "memory.db",
+      "name": "zmem.db",
       "size": 778240,
       "sha256": "dfecbc1dafdc6399292e02ec90aaa41ef03f0b4a4684553354591a412b8e5b7d"
     }

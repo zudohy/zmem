@@ -35,7 +35,7 @@ var wantTables = []string{
 
 func TestMigrateFreshAndRerun(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 
 	version, err := Migrate(ctx, path)
 	if err != nil {
@@ -210,7 +210,7 @@ INSERT INTO memory_atoms (
 
 func TestMigrateReadableDatabaseWALBackup(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "memory.db")
+	path := filepath.Join(t.TempDir(), "zmem.db")
 
 	writer := openTestDB(t, path)
 	defer func() { _ = writer.Close() }()
@@ -258,7 +258,7 @@ func TestMigrateCorruptDatabaseWithWALBacksUpAndRefuses(t *testing.T) {
 
 	t.Run("missing sqlite header", func(t *testing.T) {
 		dir := t.TempDir()
-		path := filepath.Join(dir, "memory.db")
+		path := filepath.Join(dir, "zmem.db")
 
 		mainBytes := bytes.Repeat([]byte("this is not a sqlite database\n"), 64)
 		walBytes := []byte("garbage wal contents with no valid header")
@@ -280,9 +280,9 @@ func TestMigrateCorruptDatabaseWithWALBacksUpAndRefuses(t *testing.T) {
 			name string
 			data []byte
 		}{
-			{"memory.db", mainBytes},
-			{"memory.db-wal", walBytes},
-			{"memory.db-shm", shmBytes},
+			{"zmem.db", mainBytes},
+			{"zmem.db-wal", walBytes},
+			{"zmem.db-shm", shmBytes},
 		}
 		assertBackupSet(t, corrupt.BackupDir, wantFiles)
 		assertNoVacuumBackup(t, path)
@@ -290,7 +290,7 @@ func TestMigrateCorruptDatabaseWithWALBacksUpAndRefuses(t *testing.T) {
 
 	t.Run("integrity check failure", func(t *testing.T) {
 		dir := t.TempDir()
-		path := filepath.Join(dir, "memory.db")
+		path := filepath.Join(dir, "zmem.db")
 
 		// A valid magic string with an invalid page size: SQLite accepts the
 		// file far enough to run integrity_check, which then fails.
@@ -310,8 +310,8 @@ func TestMigrateCorruptDatabaseWithWALBacksUpAndRefuses(t *testing.T) {
 			!strings.Contains(strings.ToLower(corrupt.Detail), "not a database") {
 			t.Errorf("corrupt detail does not look like an SQLite format failure: %q", corrupt.Detail)
 		}
-		if _, statErr := os.Stat(filepath.Join(corrupt.BackupDir, "memory.db")); statErr != nil {
-			t.Errorf("integrity-failure backup has no memory.db: %v", statErr)
+		if _, statErr := os.Stat(filepath.Join(corrupt.BackupDir, "zmem.db")); statErr != nil {
+			t.Errorf("integrity-failure backup has no zmem.db: %v", statErr)
 		}
 		assertNoVacuumBackup(t, path)
 	})

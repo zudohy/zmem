@@ -1,11 +1,11 @@
-// Package cli implements the mem command surface. Run is the single entry
+// Package cli implements the zmem command surface. Run is the single entry
 // point: it parses global flags, selects a command, and maps every outcome to a
 // process exit code (0 success, 1 runtime error, 2 usage error).
 //
 // Commands are daemon-aware. Before any data command the CLI reads runtime.json
 // and probes GET /health with a short timeout. A healthy daemon receives every
 // operation over HTTP with the main agent token; otherwise the command opens
-// <home>/memory.db directly. The database is never opened while a healthy
+// <home>/zmem.db directly. The database is never opened while a healthy
 // daemon is using it.
 package cli
 
@@ -20,15 +20,15 @@ import (
 	"strconv"
 	"strings"
 
-	"memory-core/internal/export"
-	"memory-core/internal/store"
+	"zmem/internal/export"
+	"zmem/internal/store"
 )
 
-// Version is the build version printed by --version. cmd/mem overrides it with
+// Version is the build version printed by --version. cmd/zmem overrides it with
 // its linker-injected value before calling Run.
 var Version = "0.0.0-dev"
 
-// Commit and Date are optional build metadata printed by --version. cmd/mem
+// Commit and Date are optional build metadata printed by --version. cmd/zmem
 // overrides them with linker-injected values; they stay empty for development
 // builds so the original single-line output is unchanged.
 var (
@@ -47,19 +47,19 @@ const (
 )
 
 // usage documents the complete command surface and the home layout.
-const usage = `mem - local-first memory system
+const usage = `zmem - local-first memory system
 
 Usage:
-  mem [--home <dir>] [--json] <command> [flags]
+  zmem [--home <dir>] [--json] <command> [flags]
 
 Global flags (accepted before or after the command):
-  --home <dir>  Memory home directory (default: MEM_HOME or <user home>/.memory-core)
+  --home <dir>  Memory home directory (default: ZMEM_HOME or <user home>/.zmem)
   --json        One JSON document on stdout; errors are JSON on stderr
 
 Home layout:
-  <home>/memory.db     SQLite store (WAL)
+  <home>/zmem.db     SQLite store (WAL)
   <home>/runtime.json  daemon address, pid, and per-agent plaintext tokens
-  <home>/mem.lock      exclusive daemon lock
+  <home>/zmem.lock      exclusive daemon lock
   <home>/daemon.pid    running daemon pid
   <home>/daemon.log    daemon stdout/stderr
 
@@ -82,7 +82,7 @@ Commands:
   daemon start [--addr H:P] [--tls-cert F --tls-key F]
   daemon stop|status                     Manage the daemon
   mcp --stdio                            Run the MCP JSON-RPC bridge over stdio
-  ui [--addr H:P]                         Serve the read-only Memory Inspector (default 127.0.0.1:7718)
+  ui [--addr H:P]                         Serve the read-only zmem Inspector (default 127.0.0.1:7718)
 
 Loopback binds use plain HTTP by default. A non-loopback --addr requires
 --tls-cert and --tls-key. runtime.json publishes the resulting client URL.
@@ -156,14 +156,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return a.report(err)
 	}
 	if a.home == "" {
-		if envHome := strings.TrimSpace(os.Getenv("MEM_HOME")); envHome != "" {
+		if envHome := firstEnv("ZMEM_HOME", "MEM_HOME", "MEMORY_HOME"); envHome != "" {
 			a.home = envHome
 		} else {
 			home, homeErr := os.UserHomeDir()
 			if homeErr != nil || strings.TrimSpace(home) == "" {
 				return a.report(failf("home", "could not determine the user home directory; pass --home"))
 			}
-			a.home = filepath.Join(home, ".memory-core")
+			a.home = filepath.Join(home, ".zmem")
 		}
 	}
 
@@ -174,7 +174,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	switch rest[0] {
 	case "--version", "-version", "version":
-		fmt.Fprintf(a.stdout, "mem %s (%s/%s)", Version, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(a.stdout, "zmem %s (%s/%s)", Version, runtime.GOOS, runtime.GOARCH)
 		if Commit != "" {
 			fmt.Fprintf(a.stdout, " commit %s", Commit)
 		}
@@ -193,7 +193,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		if a.json {
 			return a.report(usagef("unknown command %q", rest[0]))
 		}
-		fmt.Fprintf(a.stderr, "mem: unknown command %q\n\n", rest[0])
+		fmt.Fprintf(a.stderr, "zmem: unknown command %q\n\n", rest[0])
 		fmt.Fprint(a.stderr, usage)
 		return 2
 	}
@@ -253,7 +253,7 @@ func (a *app) report(err error) int {
 			Message: classified.message,
 		}})
 	} else {
-		fmt.Fprintf(a.stderr, "mem: %s\n", classified.message)
+		fmt.Fprintf(a.stderr, "zmem: %s\n", classified.message)
 	}
 	if classified.usage {
 		return 2
@@ -304,9 +304,9 @@ func safeError(err error) string {
 	case errors.Is(err, store.ErrSchemaTooNew):
 		return "memory store schema is newer than this binary"
 	case errors.Is(err, store.ErrCorruptDatabase):
-		return "memory store is corrupt; move the home aside and run mem init"
+		return "memory store is corrupt; move the home aside and run zmem init"
 	case errors.Is(err, store.ErrIntegrityCheck):
-		return "memory store integrity check failed; run mem doctor"
+		return "memory store integrity check failed; run zmem doctor"
 	case errors.Is(err, store.ErrAtomNotFound):
 		return "atom not found"
 	case errors.Is(err, store.ErrSourceEventNotFound):
@@ -392,4 +392,15 @@ func parseLimit(value string, present bool) (int, error) {
 		return defaultLimit, nil
 	}
 	return limit, nil
+}
+
+// firstEnv returns the first non-empty environment value among names. The
+// legacy pre-rename variables stay readable so existing installs keep working.
+func firstEnv(names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value
+		}
+	}
+	return ""
 }
