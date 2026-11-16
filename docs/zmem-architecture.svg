@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1612" height="1112" viewBox="-56 -56 1612 1112" role="img" aria-label="zmem architecture">
+<rect x="-56" y="-56" width="1612" height="1112" fill="#ffffff"/>
+<g font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">
+<rect x="30" y="100" width="1440" height="86" rx="12" fill="#e7f5ff" fill-opacity="0.5" stroke="#1971c2" stroke-width="1"/>
+<text x="46" y="147" font-size="12" font-weight="600" fill="#1971c2">CLIENTS</text>
+<rect x="30" y="206" width="1440" height="86" rx="12" fill="#e7f5ff" fill-opacity="0.5" stroke="#1971c2" stroke-width="1"/>
+<text x="46" y="253" font-size="12" font-weight="600" fill="#1971c2">INTERFACES</text>
+<rect x="30" y="312" width="1440" height="86" rx="12" fill="#f3f0ff" fill-opacity="0.5" stroke="#7048e8" stroke-width="1"/>
+<text x="46" y="359" font-size="12" font-weight="600" fill="#7048e8">TRANSPORT</text>
+<rect x="30" y="418" width="1440" height="146" rx="12" fill="#ffe3e3" fill-opacity="0.5" stroke="#c92a2a" stroke-width="1"/>
+<text x="46" y="495" font-size="12" font-weight="600" fill="#c92a2a">DAEMON</text>
+<rect x="30" y="592" width="1440" height="86" rx="12" fill="#fff9db" fill-opacity="0.5" stroke="#f08c00" stroke-width="1"/>
+<text x="46" y="639" font-size="12" font-weight="600" fill="#f08c00">WRITE PIPELINE</text>
+<rect x="30" y="698" width="1440" height="86" rx="12" fill="#ebfbee" fill-opacity="0.5" stroke="#2f9e44" stroke-width="1"/>
+<text x="46" y="745" font-size="12" font-weight="600" fill="#2f9e44">READ PATH</text>
+<rect x="30" y="810" width="1440" height="90" rx="12" fill="#e9fac8" fill-opacity="0.5" stroke="#66a80f" stroke-width="1"/>
+<text x="46" y="859" font-size="12" font-weight="600" fill="#66a80f">STORE</text>
+<rect x="30" y="920" width="1440" height="86" rx="12" fill="#f8f0fc" fill-opacity="0.5" stroke="#9c36b5" stroke-width="1"/>
+<text x="46" y="967" font-size="12" font-weight="600" fill="#9c36b5">OPERATIONS</text>
+<polyline points="350,171 350,221" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="580,171 580,196 350,196 350,221" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="810,171 810,196 580,196 580,221" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="1040,171 1040,196 810,196 810,221" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="1270,171 1270,221" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="350,277 350,327" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="580,277 580,302 350,302 350,327" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="810,277 810,302 350,302 350,327" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="1270,277 1270,302 580,302 580,327" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="450,355 480,355" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="580,383 580,408 465,408 465,433" fill="none" stroke="#1971c2" stroke-width="1.8" marker-end="url(#head-http)"/>
+<polyline points="465,493 465,497.5 350,497.5 350,502" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="465,493 465,497.5 1270,497.5 1270,502" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="680,463 810,463 810,461 940,461" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#head-weak)"/>
+<polyline points="1040,489 1040,607" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#head-weak)"/>
+<polyline points="350,558 350,607" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="450,635 480,635" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="680,635 710,635" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="910,635 940,635" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="1140,635 1170,635" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="1370,530 1395,530 1395,688 350,688 350,713" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="450,741 480,741" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="680,741 710,741" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="910,741 940,741" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="350,769 350,797 810,797 810,825" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="1270,663 1270,683 1420,683 1420,800 1340,800 1340,825" fill="none" stroke="#343a40" stroke-width="1.8" marker-end="url(#head-call)"/>
+<polyline points="810,885 810,935" fill="none" stroke="#868e96" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#head-weak)"/>
+<rect x="250" y="115" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="350" y="139.5" font-size="12" fill="#1e1e1e" text-anchor="middle">OpenCode host</text>
+<text x="350" y="154.5" font-size="12" fill="#1e1e1e" text-anchor="middle">V1 (plugin: &quot;.&quot;)</text>
+<rect x="480" y="115" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="580" y="139.5" font-size="12" fill="#1e1e1e" text-anchor="middle">OpenCode host</text>
+<text x="580" y="154.5" font-size="12" fill="#1e1e1e" text-anchor="middle">V2.2.1 (plugin: &quot;./server&quot;)</text>
+<rect x="710" y="115" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="810" y="139.5" font-size="12" fill="#1e1e1e" text-anchor="middle">zmem CLI</text>
+<text x="810" y="154.5" font-size="12" fill="#1e1e1e" text-anchor="middle">one Go binary</text>
+<rect x="940" y="115" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="1040" y="139.5" font-size="12" fill="#1e1e1e" text-anchor="middle">MCP client</text>
+<text x="1040" y="154.5" font-size="12" fill="#1e1e1e" text-anchor="middle">any host</text>
+<rect x="1170" y="115" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="1270" y="139.5" font-size="12" fill="#1e1e1e" text-anchor="middle">zmem inspector</text>
+<text x="1270" y="154.5" font-size="12" fill="#1e1e1e" text-anchor="middle">read-only UI</text>
+<rect x="250" y="221" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="350" y="245.5" font-size="12" fill="#1e1e1e" text-anchor="middle">OpenCode plugin</text>
+<text x="350" y="260.5" font-size="12" fill="#1e1e1e" text-anchor="middle">6 tools · 8 hooks</text>
+<rect x="480" y="221" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="580" y="245.5" font-size="12" fill="#1e1e1e" text-anchor="middle">cli commands</text>
+<text x="580" y="260.5" font-size="12" fill="#1e1e1e" text-anchor="middle">add · search · doctor</text>
+<rect x="710" y="221" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="810" y="245.5" font-size="12" fill="#1e1e1e" text-anchor="middle">mcp stdio bridge</text>
+<text x="810" y="260.5" font-size="12" fill="#1e1e1e" text-anchor="middle">JSON-RPC</text>
+<rect x="1170" y="221" width="200" height="56" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="1.6"/>
+<text x="1270" y="245.5" font-size="12" fill="#1e1e1e" text-anchor="middle">ui proxy</text>
+<text x="1270" y="260.5" font-size="12" fill="#1e1e1e" text-anchor="middle">injects bearer server-side</text>
+<rect x="250" y="327" width="200" height="56" rx="10" fill="#f3f0ff" stroke="#7048e8" stroke-width="1.6"/>
+<text x="350" y="351.5" font-size="12" fill="#1e1e1e" text-anchor="middle">runtime.json</text>
+<text x="350" y="366.5" font-size="12" fill="#1e1e1e" text-anchor="middle">addr + per-agent tokens</text>
+<rect x="480" y="327" width="200" height="56" rx="10" fill="#f3f0ff" stroke="#7048e8" stroke-width="1.6"/>
+<text x="580" y="351.5" font-size="12" fill="#1e1e1e" text-anchor="middle">HTTP /v1</text>
+<text x="580" y="366.5" font-size="12" fill="#1e1e1e" text-anchor="middle">loopback plain · remote TLS</text>
+<rect x="250" y="433" width="430" height="60" rx="10" fill="#ffe3e3" stroke="#c92a2a" stroke-width="1.6"/>
+<text x="465" y="459.5" font-size="12" fill="#1e1e1e" text-anchor="middle">router + auth  →  handlers</text>
+<text x="465" y="474.5" font-size="12" fill="#1e1e1e" text-anchor="middle">token → agent → namespace</text>
+<rect x="940" y="433" width="200" height="56" rx="10" fill="#ffe3e3" stroke="#c92a2a" stroke-width="1.6"/>
+<text x="1040" y="457.5" font-size="12" fill="#1e1e1e" text-anchor="middle">llm extractor</text>
+<text x="1040" y="472.5" font-size="12" fill="#1e1e1e" text-anchor="middle">optional (--llm)</text>
+<rect x="250" y="502" width="200" height="56" rx="10" fill="#ffe3e3" stroke="#c92a2a" stroke-width="1.6"/>
+<text x="350" y="526.5" font-size="12" fill="#1e1e1e" text-anchor="middle">write handlers</text>
+<text x="350" y="541.5" font-size="12" fill="#1e1e1e" text-anchor="middle">atoms · events</text>
+<rect x="1170" y="502" width="200" height="56" rx="10" fill="#ffe3e3" stroke="#c92a2a" stroke-width="1.6"/>
+<text x="1270" y="526.5" font-size="12" fill="#1e1e1e" text-anchor="middle">read handlers</text>
+<text x="1270" y="541.5" font-size="12" fill="#1e1e1e" text-anchor="middle">search · context</text>
+<rect x="250" y="607" width="200" height="56" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="1.6"/>
+<text x="350" y="631.5" font-size="12" fill="#1e1e1e" text-anchor="middle">admission</text>
+<text x="350" y="646.5" font-size="12" fill="#1e1e1e" text-anchor="middle">idempotency gate</text>
+<rect x="480" y="607" width="200" height="56" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="1.6"/>
+<text x="580" y="631.5" font-size="12" fill="#1e1e1e" text-anchor="middle">redaction</text>
+<text x="580" y="646.5" font-size="12" fill="#1e1e1e" text-anchor="middle">secret patterns</text>
+<rect x="710" y="607" width="200" height="56" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="1.6"/>
+<text x="810" y="631.5" font-size="12" fill="#1e1e1e" text-anchor="middle">atomizer</text>
+<text x="810" y="646.5" font-size="12" fill="#1e1e1e" text-anchor="middle">split into claims</text>
+<rect x="940" y="607" width="200" height="56" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="1.6"/>
+<text x="1040" y="631.5" font-size="12" fill="#1e1e1e" text-anchor="middle">normalize + validate</text>
+<text x="1040" y="646.5" font-size="12" fill="#1e1e1e" text-anchor="middle">claim · entity · evidence</text>
+<rect x="1170" y="607" width="200" height="56" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="1.6"/>
+<text x="1270" y="631.5" font-size="12" fill="#1e1e1e" text-anchor="middle">commit</text>
+<text x="1270" y="646.5" font-size="12" fill="#1e1e1e" text-anchor="middle">dedup · conflict · supersede</text>
+<rect x="250" y="713" width="200" height="56" rx="10" fill="#ebfbee" stroke="#2f9e44" stroke-width="1.6"/>
+<text x="350" y="737.5" font-size="12" fill="#1e1e1e" text-anchor="middle">retrieval lanes</text>
+<text x="350" y="752.5" font-size="12" fill="#1e1e1e" text-anchor="middle">FTS5 BM25 · entity graph</text>
+<rect x="480" y="713" width="200" height="56" rx="10" fill="#ebfbee" stroke="#2f9e44" stroke-width="1.6"/>
+<text x="580" y="745" font-size="12" fill="#1e1e1e" text-anchor="middle">RRF fusion</text>
+<rect x="710" y="713" width="200" height="56" rx="10" fill="#ebfbee" stroke="#2f9e44" stroke-width="1.6"/>
+<text x="810" y="745" font-size="12" fill="#1e1e1e" text-anchor="middle">time decay</text>
+<rect x="940" y="713" width="200" height="56" rx="10" fill="#ebfbee" stroke="#2f9e44" stroke-width="1.6"/>
+<text x="1040" y="737.5" font-size="12" fill="#1e1e1e" text-anchor="middle">context assembly</text>
+<text x="1040" y="752.5" font-size="12" fill="#1e1e1e" text-anchor="middle">budget + untrusted fence</text>
+<rect x="250" y="825" width="1120" height="60" rx="10" fill="#e9fac8" stroke="#66a80f" stroke-width="1.6"/>
+<text x="810" y="859" font-size="12" fill="#1e1e1e" text-anchor="middle">single-writer queue  →  SQLite (WAL)  ·  ~/.zmem/zmem.db  ·  atoms · events · entities · FTS5 · migrations</text>
+<rect x="250" y="935" width="1120" height="60" rx="10" fill="#f8f0fc" stroke="#9c36b5" stroke-width="1.6"/>
+<text x="810" y="969" font-size="12" fill="#1e1e1e" text-anchor="middle">export / import .mem  ·  backup  ·  prune + maintenance  ·  jobs (lease · retry)  ·  lifecycle TTL</text>
+<text x="40" y="40" font-size="24" fill="#1e1e1e">zmem — local-first memory for coding agents</text>
+<text x="40" y="66" font-size="12" fill="#495057">one Go binary: CLI · daemon · REST · MCP · write pipeline · hybrid retrieval · SQLite</text>
+<text x="40" y="86" font-size="12" fill="#495057">solid = call · dashed = optional / read-only · blue = HTTP /v1</text>
+<defs>
+<marker id="head-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#343a40"/></marker>
+<marker id="head-weak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#868e96"/></marker>
+<marker id="head-http" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1971c2"/></marker>
+</defs></g></svg>

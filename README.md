@@ -8,6 +8,15 @@ Postgres, Neo4j, or Redis dependency.
 
 Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 
+## Architecture
+
+![zmem architecture](docs/zmem-architecture.svg)
+
+The diagram is editable, not hand-drawn markup: the source lives in
+[`docs/zmem-architecture.excalidraw`](docs/zmem-architecture.excalidraw) and
+opens at [excalidraw.com](https://excalidraw.com) or with the VS Code Excalidraw
+extension. The committed SVG next to it is what renders here.
+
 ## Status
 
 Milestones through T35 are implemented: domain invariants, SQLite schema with
