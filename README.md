@@ -10,7 +10,7 @@ Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 
 ## Architecture
 
-![zmem architecture](docs/zmem-architecture.svg)
+![zmem 架构图](docs/zmem-architecture.svg)
 
 The diagram is editable, not hand-drawn markup: the source lives in
 [`docs/zmem-architecture.excalidraw`](docs/zmem-architecture.excalidraw) and
