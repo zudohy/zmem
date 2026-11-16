@@ -25,6 +25,21 @@ Labels are Chinese; technical nouns (`SQLite`, `FTS5`, `BM25`, `RRF`, `HTTP /v1`
 Excalidraw export style: hand-drawn paths, a light group panel per layer,
 open-V arrowheads, and a dashed pattern for optional edges.
 
+## Inspector
+
+`zmem ui` serves a read-only inspector on `127.0.0.1:7718` by default. It proxies
+the daemon API server-side, so the browser never receives a bearer token, and it
+only reads: no write path is exposed.
+
+| Overview | Memories |
+| --- | --- |
+| ![inspector overview](docs/ui/01-overview.png) | ![inspector memories](docs/ui/02-memories.png) |
+
+![inspector graph](docs/ui/03-graph.png)
+
+The screenshots come from a throwaway home seeded with demo memories, not from a
+real store.
+
 ## Status
 
 Milestones through T35 are implemented: domain invariants, SQLite schema with
