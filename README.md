@@ -12,10 +12,18 @@ Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 
 ![zmem 架构图](docs/zmem-architecture.svg)
 
-The diagram is editable, not hand-drawn markup: the source lives in
-[`docs/zmem-architecture.excalidraw`](docs/zmem-architecture.excalidraw) and
-opens at [excalidraw.com](https://excalidraw.com) or with the VS Code Excalidraw
-extension. The committed SVG next to it is what renders here.
+The diagram is generated, not drawn by hand: `bun scripts/architecture-diagram.mjs`
+writes both [`docs/zmem-architecture.excalidraw`](docs/zmem-architecture.excalidraw)
+(editable — open it at [excalidraw.com](https://excalidraw.com) or with the VS
+Code Excalidraw extension) and the SVG that renders here. Runs are deterministic,
+and the script refuses to write a scene with dangling bindings, overlapping
+cards, a connector crossing a box, an endpoint off a border, or text that does
+not fit its card.
+
+Labels are Chinese; technical nouns (`SQLite`, `FTS5`, `BM25`, `RRF`, `HTTP /v1`,
+`MCP`, `JSON-RPC`, `TLS`, `WAL`) stay in Latin. The visual language follows the
+Excalidraw export style: hand-drawn paths, a light group panel per layer,
+open-V arrowheads, and a dashed pattern for optional edges.
 
 ## Status
 
