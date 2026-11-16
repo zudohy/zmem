@@ -25,6 +25,24 @@ Labels are Chinese; technical nouns (`SQLite`, `FTS5`, `BM25`, `RRF`, `HTTP /v1`
 Excalidraw export style: hand-drawn paths, a light group panel per layer,
 open-V arrowheads, and a dashed pattern for optional edges.
 
+## Lifecycle
+
+![zmem 记忆生命周期](docs/zmem-lifecycle.svg)
+
+One long prompt, end to end: a plugin hook captures the message, the daemon admits
+and redacts it, the atomizer cuts it into claims, validation keeps only the ones
+with evidence, and `commit` writes deduplicated atoms into SQLite where the FTS5
+triggers index them. Retrieval then fuses BM25 and entity lanes, decays by time,
+and injects a fenced block back into the conversation — which bumps
+`access_count`. From there an atom can be superseded by a newer fact, expire on
+its TTL, be soft-deleted, or stay forever: rows leave the disk only when `purge`
+runs after the retention window, and `memory_events` plus a `.mem` archive are
+what remain.
+
+Decay is a query-time score, not a write. Regenerate the picture with
+`bun scripts/lifecycle-diagram.mjs` — same deterministic, self-checked generator
+as the architecture diagram.
+
 ## Inspector
 
 `zmem ui` serves a read-only inspector on `127.0.0.1:7718` by default. It proxies
