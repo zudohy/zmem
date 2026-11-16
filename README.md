@@ -37,8 +37,9 @@ only reads: no write path is exposed.
 
 ![inspector graph](docs/ui/03-graph.png)
 
-The screenshots come from a throwaway home seeded with demo memories, not from a
-real store.
+The screenshots come from a throwaway copy of a real store: account-related atoms
+were removed before capture, and no credentials or account identifiers appear in
+them. The copy was deleted afterwards.
 
 ## Status
 
