@@ -27,6 +27,11 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 		return
 	}
 
+	if closedBy, ok := closeSignal(event); ok {
+		s.closeRunWithRetro(ctx, agent, event, closedBy)
+		return
+	}
+
 	open, hasOpen, err := s.store.FindOpenRun(ctx, sessionID, agent.NamespaceID)
 	if err != nil {
 		return

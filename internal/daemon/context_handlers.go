@@ -43,8 +43,9 @@ type toolErrorRequest struct {
 
 // toolErrorResponse returns the committed atom summary.
 type toolErrorResponse struct {
-	Atom    atomSummaryView `json:"atom"`
-	EventID string          `json:"event_id,omitempty"`
+	Atom            atomSummaryView `json:"atom"`
+	EventID         string          `json:"event_id,omitempty"`
+	OccurrenceCount int64           `json:"occurrence_count"`
 }
 
 // handleContext runs hybrid retrieval, applies decay, filters by read
@@ -99,6 +100,23 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 	atoms := make([]domain.Atom, 0, len(scored))
 	for _, hit := range scored {
 		atoms = append(atoms, hit.Atom)
+	}
+	// Failures lane: tool-error notes are deliberately kept out of the FTS
+	// projection, so they are added here as fenced context instead of through
+	// keyword search.
+	if failures, failureErr := s.store.ListFailureNotes(r.Context(), agent.NamespaceID, 2); failureErr == nil {
+		seen := make(map[string]struct{}, len(atoms))
+		for _, atom := range atoms {
+			seen[atom.ID] = struct{}{}
+		}
+		for _, failure := range failures {
+			if _, exists := seen[failure.ID]; exists {
+				continue
+			}
+			if canReadAtom(failure, agent.ID, agent.NamespaceID, grants) {
+				atoms = append(atoms, failure)
+			}
+		}
 	}
 	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(atoms)
 	if req.FallbackCore && block.UsedTokens == 0 {
@@ -321,12 +339,15 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 	}
 
 	var stored domain.Atom
+	var failureCount int64
 	err = s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
-		result, commitErr := s.store.CommitAtom(ctx, atom)
+		slot := store.FailureSlotKey(agent.NamespaceID, req.Tool, firstNonEmpty(req.Error, redacted))
+		result, commitErr := s.store.UpsertFailureNote(ctx, atom, slot)
 		if commitErr != nil {
 			return commitErr
 		}
-		stored = result.Atom
+		stored = domain.Atom{ID: result.AtomID, Text: atom.Text, Kind: atom.Kind, Visibility: atom.Visibility, Status: atom.Status}
+		failureCount = result.OccurrenceCount
 		return nil
 	})
 	if err != nil {
@@ -338,7 +359,8 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 	}
 
 	writeJSON(w, http.StatusCreated, toolErrorResponse{
-		EventID: toolEvent.ID,
+		EventID:         toolEvent.ID,
+		OccurrenceCount: failureCount,
 		Atom: atomSummaryView{
 			ID:         stored.ID,
 			Text:       stored.Text,
@@ -347,6 +369,16 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 			Visibility: string(stored.Visibility),
 		},
 	})
+}
+
+// firstNonEmpty returns the first non-blank value.
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 // newToolErrorAtomID returns 128 random bits as lowercase hex.
