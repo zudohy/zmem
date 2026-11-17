@@ -19,14 +19,14 @@
 
 ## 1. 存储层（`internal/store`）
 
-- [ ] **新增** `migrations/002_capture.sql` —— `runs` / `run_steps` / `artifacts` / `capture_stats` 四表；`source_events` 加 `session_id` / `run_id` / `parent_event_id` / `bytes` 四列；索引 `(run_id, started_at)`、`(session_id, recorded_at)`、`(artifact expires_at)`
+- [x] **新增** `migrations/002_capture.sql` —— `runs` / `run_steps` / `artifacts` / `capture_stats` 四表；`source_events` 加 `session_id` / `run_id` / `parent_event_id` / `bytes` 四列；索引 `(run_id, started_at)`、`(session_id, recorded_at)`、`(artifact expires_at)`
 - [ ] **改** `store.go` —— 打开后校验新表存在；不新增 pragma
-- [ ] **改** `migrate.go` —— 版本推进接受 002；补"002 失败可回滚"的测试
-- [ ] **改** `source_events.go` —— 写入支持 `type=tool/file/api`；`occurred_at` 必填；按 `run_id` 查询；`bytes` 计算
-- [ ] **新增** `runs.go` —— 建 run、关闭（`closed_by`）、按会话/状态查询
-- [ ] **新增** `run_steps.go` —— 追加 step、按 `(started_at, call_id)` 排序、`attempt` 递增、`prev_step_id`
-- [ ] **新增** `artifacts.go` —— 元数据写入、按 id 直取、GC 扫描（`expires_at < now`）
-- [ ] **新增** `capture_stats.go` —— 按 hook 记 `received/accepted/rejected/dropped/avg_bytes`
+- [x] **改** `migrate.go` —— 版本推进接受 002；补"002 失败可回滚"的测试
+- [x] **改** `source_events.go` —— 写入支持 `type=tool/file/api`；`occurred_at` 必填；按 `run_id` 查询；`bytes` 计算
+- [x] **新增** `runs.go` —— 建 run、关闭（`closed_by`）、按会话/状态查询
+- [x] **新增** `run_steps.go` —— 追加 step、按 `(started_at, call_id)` 排序、`attempt` 递增、`prev_step_id`
+- [x] **新增** `artifacts.go` —— 元数据写入、按 id 直取、GC 扫描（`expires_at < now`）
+- [x] **新增** `capture_stats.go` —— 按 hook 记 `received/accepted/rejected/dropped/avg_bytes`
 - [ ] **改** `atoms.go` —— 增 `occurrence_count` / `last_seen_at` 的聚合入口（同错误合并）
 - [ ] **改** `commit.go` —— 聚合提交 + retro 提交；保留现有 dedup/supersede 语义
 - [ ] **改** `fts.go` —— 明确只索引 `memory_atoms`；`run_steps` 的独立 FTS 表**默认不建**（开关控制）
@@ -92,7 +92,7 @@
 - [ ] **改** `runtime.ts` —— `SourceEvent` 新载荷（`type`/`occurred_at`/`metadata`）与批量提交
 - [ ] **改** `probe.ts` —— 暴露 `pending` / `dropped` / `lastFlushAt`
 - [ ] **不改** `tools.ts` —— 六个工具契约不变
-- [ ] **改** 测试 —— `hooks.test.ts` / `plugin.test.ts` 补：成功上报、配对耗时、权限、命令、队列溢出
+- [x] **改** 测试 —— `hooks.test.ts` / `plugin.test.ts` 补：成功上报、配对耗时、权限、命令、队列溢出
 
 ## 9. 文档与脚本
 
@@ -147,3 +147,25 @@
 | 采集放大导致宿主卡顿 | 异步队列 + 会话预算 + `ZMEM_CAPTURE=off` 一键关闭 |
 | 检索被过程数据拖慢 | §15 三层隔离；失败 atom 不索引；`--episodes` 显式触发 |
 | 回填脚本写坏数据 | 幂等（按 `content_hash`）、可重跑、独立事务 |
+
+## 13. 实施进度
+
+### 已完成（迁移 + 领域模型 + 存储读写，纯加法）
+
+- [x] `002_capture.sql`：4 张表（`runs` / `run_steps` / `artifacts` / `capture_stats`）+ `source_events` 4 列 + 索引
+- [x] `SchemaVersion` 升到 2，迁移列表追加 002；备份文件名随版本走（测试同步）
+- [x] `internal/domain/capture.go`：`RunStatus` / `ClosedBy`（含 `GeneratesRetro`）/ `StepKind` / `StepStatus` / `ArtifactKind` / `Trust.Rank` / `MinTrust`，以及三个 Validate
+- [x] `domain.SourceEvent` 增加 `SessionID` / `RunID` / `ParentEventID` / `Bytes`，读写列与扫描同步
+- [x] `store/runs.go`：Create / Get / Close（拒绝在 timeout 关闭时携带 retro）/ List
+- [x] `store/run_steps.go`：Append（seq 自动分配）/ List（按 `started_at, call_id`）
+- [x] `store/artifacts.go`：Insert / Get / Expire（先删行后删文件，并标记 `artifact_expired`）
+- [x] `store/capture_stats.go`：按 hook/天的 upsert
+- [x] `store/capture_test.go`：schema、run 生命周期、排序、artifact 过期、统计 upsert、事件新字段往返
+
+验证：`go build ./...`、`go vet ./...` 通过；`internal/store` 全绿；全量 `go test ./...` 仅剩 `TestPruneFlags`（既有环境性失败：本机 7717 有真实 daemon）。
+
+### 下一步（M1 剩余）
+
+- [ ] `daemon`：`/v1/events` 接受 `type=tool`；新增 `GET /v1/runs`、`/v1/runs/{id}`、`/v1/artifacts/{id}`
+- [ ] `context_handlers.go`：`handleToolError` 改为事件优先
+- [ ] `plugin`：`tool.execute.before` 配对 + 成功上报 + 队列分级

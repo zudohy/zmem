@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -232,7 +233,7 @@ func TestMigrateReadableDatabaseWALBackup(t *testing.T) {
 		t.Fatalf("Migrate returned version %d, want %d", version, SchemaVersion)
 	}
 
-	backupPath := path + ".bak-1"
+	backupPath := fmt.Sprintf("%s.bak-%d", path, SchemaVersion)
 	if _, err := os.Stat(backupPath); err != nil {
 		t.Fatalf("missing VACUUM INTO backup %s: %v", backupPath, err)
 	}

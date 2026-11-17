@@ -19,7 +19,7 @@ var ErrSourceEventNotFound = errors.New("store: source event not found")
 const storedSourceEventColumns = `
     id, namespace_id, COALESCE(agent_id, ''), type, content, content_hash,
     COALESCE(idempotency_key, ''), trust, occurred_at, recorded_at, metadata,
-    redaction_report`
+    redaction_report, session_id, run_id, parent_event_id, bytes`
 
 // GetSourceEvent loads one immutable source event by id, including its redacted
 // content, trust, timestamps, metadata, and redaction report. A missing row
@@ -57,6 +57,9 @@ func scanStoredSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 		occurredAt               sql.NullInt64
 		recordedAt               int64
 		metadataJSON, reportJSON string
+		sessionID, runID         string
+		parentEventID            string
+		byteCount                int64
 	)
 	if err := row.Scan(
 		&event.ID,
@@ -71,6 +74,10 @@ func scanStoredSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 		&recordedAt,
 		&metadataJSON,
 		&reportJSON,
+		&sessionID,
+		&runID,
+		&parentEventID,
+		&byteCount,
 	); err != nil {
 		return domain.SourceEvent{}, err
 	}
@@ -95,6 +102,10 @@ func scanStoredSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 	event.RecordedAt = time.UnixMicro(recordedAt).UTC()
 	event.Metadata = metadata
 	event.RedactionReport = report
+	event.SessionID = sessionID
+	event.RunID = runID
+	event.ParentEventID = parentEventID
+	event.Bytes = byteCount
 	return event, nil
 }
 

@@ -130,6 +130,10 @@ type SourceEvent struct {
 	ContentHash     string
 	IdempotencyKey  string
 	Trust           Trust
+	SessionID       string
+	RunID           string
+	ParentEventID   string
+	Bytes           int64
 	OccurredAt      *time.Time
 	RecordedAt      time.Time
 	Metadata        map[string]string
