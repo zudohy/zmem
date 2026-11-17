@@ -211,3 +211,33 @@ daemon handleEventCreate
 3. daemon：写入路径 + `GET /v1/events/{id}`（按 agent 裁剪）
 4. prune：清空 body 置 `body_expired`；会话级 `ZMEM_BODY_SESSION_CAP`
 5. UI：Runs 展开 + unknown/过期/缺失三态提示
+
+## 13. 处理链路自检（从 hook 到展示）
+
+上一节校验的是存储结构；这一节只看“一个工具结果从产生到被看到”的流程，对照 OpenHands 的单一 observation 流与 Letta 的 message 流。
+
+| # | 链路问题 | 后果 | 修正 |
+|---|---|---|---|
+| P1 | **成功与失败是两条入口**：成功走 `POST /v1/events`（会建 run/step），失败走 `POST /v1/tool-errors`（直接写事件 + atom，**不建 step**） | 失败的工具调用在 Runs 页缺失；同一类数据两套写入语义 | 合并为单入口：失败也先走 `/v1/events`（`type=tool`，带 error 标记），由同一 `recordCaptureActivity` 建 step，再旁路聚合成 atom。`/v1/tool-errors` 保留为兼容端点，内部转调事件路径 |
+| P2 | **截断发生在脱敏之前**：插件先截断、daemon 后脱敏 | 被切断的密钥可能跨过截断边界，正则匹配不到；sha256 的含义也不明确 | 顺序固定为 **redact → truncate → sha256(脱敏后全文)**；daemon 再次脱敏作为兜底 |
+| P3 | **status 只看 exit_code 与错误标记**，漏掉宿主拒绝与 `metadata.error` | 权限拒绝被记成 ok；某些工具用 error 字符串而非退出码 | 派生顺序扩为：宿主拒绝（permission denied）→ denied；`metadata.error` 非空 → error；exit_code≠0 → error；exit_code=0 → ok；否则 unknown |
+| P4 | **失败 atom 的文本只有摘要**，failures lane 注入时拿不到错误细节 | “上次这个错误怎么修的”只能看到 `exit 1`，看不到原因；与 OpenHands 把 observation 正文喂回模型相反 | 失败 atom 的 `text` 取 **错误正文前 600 字符**（仍聚合、仍不索引），摘要放 `qualifiers.summary` |
+| P5 | **工具事件没有幂等键** | 队列重试或补发会重复入库，body 重复占用空间 | 工具事件的 `idempotency_key` 用 `session_id + call_id`；同一 call 的重复上报返回已有事件（created=false） |
+| P6 | **“复用”没有落点**：body 除 UI/CLI 之外没人读 | 设计声称“回答上次输出是什么”，但 agent 自动链路永远看不到，等于给人看的归档 | 明确边界：结果正文仅供**按需查看**（人/CLI/UI），不做自动注入；若未来要自动复用，走 failures lane（失败）与显式 `event get`，不引入结果索引 |
+
+### 13.1 合并后的处理链路
+
+```
+tool.execute.after
+  → redact（插件）
+  → 组装 content=摘要 / body=首尾截断(redact 后)
+  → 派生 status（denied / error / ok / unknown）
+  → POST /v1/events（idempotency_key = session:call_id）
+daemon handleEventCreate
+  → admission 再脱敏 content 与 body
+  → 写 source_events（含 body 列）
+  → recordCaptureActivity：建/找 run，追加 step（status/exit_code/cwd）
+  → 若为失败：聚合成 tool_error note atom（text=错误正文前 600 字符）
+```
+
+这条链路保证三件事：失败与成功都产生 step；脱敏永远先于截断；重复上报不会重复占用。
