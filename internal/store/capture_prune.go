@@ -23,6 +23,8 @@ type CapturePruneResult struct {
 	Tools    int64
 	Steps    int64
 	Runs     int64
+	// Bodies counts tool-result payloads cleared by the body TTL.
+	Bodies int64
 }
 
 // PruneCapture deletes process data past its retention window. Facts are never
@@ -83,6 +85,29 @@ func (s *Store) PruneCapture(ctx context.Context, policy CapturePrunePolicy) (Ca
 			return fmt.Errorf("store: prune run steps: %w", err)
 		}
 		result.Steps, _ = res.RowsAffected()
+
+		// Successful bodies live 7 days; failure bodies 30, so the stack trace can
+		// still explain a regression found later.
+		res, err = tx.ExecContext(ctx, `
+UPDATE source_events SET body = '', body_expired = 1
+WHERE body <> '' AND type = 'tool'
+  AND COALESCE(json_extract(metadata, '$.status'), '') <> 'error'
+  AND recorded_at < ?`, now.Add(-7*24*time.Hour).UnixMicro())
+		if err != nil {
+			return fmt.Errorf("store: expire success bodies: %w", err)
+		}
+		cleared, _ := res.RowsAffected()
+
+		res, err = tx.ExecContext(ctx, `
+UPDATE source_events SET body = '', body_expired = 1
+WHERE body <> '' AND type = 'tool'
+  AND COALESCE(json_extract(metadata, '$.status'), '') = 'error'
+  AND recorded_at < ?`, now.Add(-30*24*time.Hour).UnixMicro())
+		if err != nil {
+			return fmt.Errorf("store: expire failure bodies: %w", err)
+		}
+		failureCleared, _ := res.RowsAffected()
+		result.Bodies = cleared + failureCleared
 
 		res, err = tx.ExecContext(ctx,
 			`DELETE FROM runs WHERE status <> 'open' AND COALESCE(ended_at, started_at) < ?`, runCutoff)

@@ -102,6 +102,7 @@ type capturePruneView struct {
 	Steps     int64 `json:"steps"`
 	Runs      int64 `json:"runs"`
 	Artifacts int64 `json:"artifacts"`
+	Bodies    int64 `json:"bodies"`
 }
 
 // handleAtomCreate runs the full admission, extraction, normalization,
@@ -253,6 +254,7 @@ func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authe
 			Steps:     captureReport.Steps,
 			Runs:      captureReport.Runs,
 			Artifacts: int64(expiredArtifacts),
+			Bodies:    captureReport.Bodies,
 		},
 	}
 	if response.Atoms == nil {

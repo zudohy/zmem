@@ -84,6 +84,7 @@ Commands:
   mcp --stdio                            Run the MCP JSON-RPC bridge over stdio
   runs list [--session ID] [--limit N]    List captured runs, newest first
   runs show <run-id>                     Show one run and its steps
+  event show <event-id> [--body]         Show one source event, optionally its payload
   ui [--addr H:P]                         Serve the read-only zmem Inspector (default 127.0.0.1:7718)
 
 Loopback binds use plain HTTP by default. A non-loopback --addr requires
@@ -128,6 +129,7 @@ var commands = map[string]commandFunc{
 	"add":       cmdAdd,
 	"search":    cmdSearch,
 	"runs":      cmdRuns,
+	"event":     cmdEvent,
 	"get":       cmdGet,
 	"list":      cmdList,
 	"update":    cmdUpdate,

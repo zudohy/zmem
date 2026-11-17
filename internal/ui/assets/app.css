@@ -631,3 +631,10 @@ svg { display: block; }
 .step-denied { color: #e8590c; }
 .step-summary { color: #495057; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .runs-layout { grid-template-columns: 1fr; } }
+
+.step-row.is-clickable { cursor: pointer; }
+.step-row.is-clickable:hover { background: #f1f3f5; border-radius: 4px; }
+.run-body { margin-top: 12px; border-top: 1px dashed #dee2e6; padding-top: 10px; }
+.run-body-head { font-size: 12px; color: #495057; margin-bottom: 6px; }
+.run-body-flags { color: #e8590c; }
+.run-body-pre { margin: 0; padding: 10px; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px; font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

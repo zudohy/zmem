@@ -58,6 +58,12 @@
       });
     });
 
+    $("#runs-detail").addEventListener("click", (event) => {
+      const row = event.target.closest("[data-event-id]");
+      if (!row) return;
+      loadEventBody(row.dataset.eventId);
+    });
+
     $("#runs-list").addEventListener("click", (event) => {
       const row = event.target.closest("[data-run-id]");
       if (!row) return;
@@ -762,7 +768,8 @@
       .map(function (step) {
         const tool = step.tool ? " · " + step.tool : "";
         return (
-          '<li class="step-row">' +
+          '<li class="step-row' + (step.event_id ? " is-clickable" : "") + '"' +
+          (step.event_id ? ' data-event-id="' + step.event_id + '"' : "") + ">" +
           '<span class="step-seq">#' + step.seq + "</span>" +
           '<span class="step-kind">' + runEscape(step.kind + tool) + "</span>" +
           '<span class="step-status step-' + runEscape(step.status) + '">' +
@@ -780,7 +787,37 @@
       " · " + runEscape(run.vcs_ref || "-") + "</p>" +
       (steps.length
         ? '<ol class="step-list">' + rows + "</ol>"
-        : '<p class="empty-state">这个 run 还没有步骤。</p>');
+        : '<p class="empty-state">这个 run 还没有步骤。</p>') +
+      '<div id="run-body" class="run-body"></div>';
+  }
+
+  async function loadEventBody(id) {
+    const target = $("#run-body");
+    if (!target) return;
+    target.innerHTML = '<p class="empty-state">加载正文…</p>';
+    try {
+      const response = await fetch("/api/events/" + encodeURIComponent(id));
+      if (!response.ok) throw new Error("event " + response.status);
+      const payload = await response.json();
+      const event = payload.event || {};
+      const flags = [];
+      if (event.body_truncated) flags.push("已截断，原始 " + event.body_bytes + " 字节");
+      if (event.legacy_body) flags.push("旧格式：正文来自事件内容");
+      if (event.body_expired) flags.push("正文已过期清理");
+      const head =
+        '<div class="run-body-head"><code>' + runEscape(event.id || id) + "</code>" +
+        (flags.length ? ' <span class="run-body-flags">' + runEscape(flags.join(" · ")) + "</span>" : "") +
+        "</div>";
+      const body = typeof event.body === "string" ? event.body : "";
+      target.innerHTML =
+        head +
+        (body
+          ? '<pre class="run-body-pre">' + runEscape(body) + "</pre>"
+          : '<p class="empty-state">这条事件没有保存正文。</p>');
+    } catch (error) {
+      target.innerHTML =
+        '<p class="empty-state">正文加载失败：' + runEscape(error.message || error) + "</p>";
+    }
   }
 
   function setDaemonState(online) {
