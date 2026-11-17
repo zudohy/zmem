@@ -822,6 +822,10 @@ function createHookCore(deps = {}) {
           return;
         remember(toolErrors, key);
         const payload = { content, tool: input.tool };
+        if (input.sessionID)
+          payload.session_id = input.sessionID;
+        if (input.callID)
+          payload.call_id = input.callID;
         const errorText = input.error?.trim();
         if (errorText)
           payload.error = errorText.slice(0, 500);

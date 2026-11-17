@@ -232,6 +232,10 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 		return
 	}
 
+	if req.Type == string(domain.SourceTool) && strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = toolEventKey(req)
+	}
+
 	admission := &pipeline.Admission{Store: s.store}
 	var (
 		stored  domain.SourceEvent

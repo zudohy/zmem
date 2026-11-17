@@ -100,6 +100,8 @@ export interface ContextResult {
 }
 
 export interface ToolErrorInput {
+  session_id?: string;
+  call_id?: string;
   content: string;
   tool?: string;
   error?: string;

@@ -130,12 +130,15 @@ const (
 	StepStatusError StepStatus = "error"
 	// StepStatusDenied was refused before execution.
 	StepStatusDenied StepStatus = "denied"
+	// StepStatusUnknown means the host gave neither an exit code nor an error
+	// marker, so success cannot honestly be claimed.
+	StepStatusUnknown StepStatus = "unknown"
 )
 
 // Valid reports whether s is a supported step status.
 func (s StepStatus) Valid() bool {
 	switch s {
-	case StepStatusOK, StepStatusError, StepStatusDenied:
+	case StepStatusOK, StepStatusError, StepStatusDenied, StepStatusUnknown:
 		return true
 	default:
 		return false
@@ -259,6 +262,8 @@ type RunStep struct {
 	ArtifactID      string
 	ArtifactExpired bool
 	Attempt         int
+	ExitCode        *int
+	Cwd             string
 	PrevStepSeq     *int64
 	Summary         string
 }

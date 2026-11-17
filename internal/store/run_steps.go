@@ -14,7 +14,7 @@ import (
 const storedRunStepColumns = `
     run_id, seq, started_at, call_id, batch_id, kind, tool, status,
     COALESCE(event_id, ''), COALESCE(artifact_id, ''), artifact_expired,
-    attempt, prev_step_seq, summary`
+    attempt, exit_code, cwd, prev_step_seq, summary`
 
 // AppendRunStep inserts one step. A zero Seq is assigned as MAX(seq)+1 inside the
 // same transaction. Ordering by callers is by (started_at, call_id), never Seq.
@@ -41,12 +41,12 @@ func (s *Store) AppendRunStep(ctx context.Context, step domain.RunStep) (domain.
 		}
 		_, execErr := tx.ExecContext(ctx, `
 INSERT INTO run_steps (run_id, seq, started_at, call_id, batch_id, kind, tool, status,
-                       event_id, artifact_id, artifact_expired, attempt, prev_step_seq, summary)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                       event_id, artifact_id, artifact_expired, attempt, exit_code, cwd, prev_step_seq, summary)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			step.RunID, seq, step.StartedAt.UnixMicro(), step.CallID, step.BatchID,
 			string(step.Kind), step.Tool, string(step.Status),
 			nullString(step.EventID), nullString(step.ArtifactID), boolInt(step.ArtifactExpired),
-			step.Attempt, nullInt64(step.PrevStepSeq), step.Summary)
+			step.Attempt, nullInt(step.ExitCode), step.Cwd, nullInt64(step.PrevStepSeq), step.Summary)
 		if execErr != nil {
 			return fmt.Errorf("store: append run step %s/%d: %w", step.RunID, seq, execErr)
 		}
@@ -108,12 +108,13 @@ func scanRunStep(row rowScanner) (domain.RunStep, error) {
 		kind      string
 		status    string
 		expired   int64
+		exitCode  sql.NullInt64
 		prevStep  sql.NullInt64
 	)
 	if err := row.Scan(
 		&step.RunID, &step.Seq, &startedAt, &step.CallID, &step.BatchID,
 		&kind, &step.Tool, &status, &step.EventID, &step.ArtifactID,
-		&expired, &step.Attempt, &prevStep, &step.Summary,
+		&expired, &step.Attempt, &exitCode, &step.Cwd, &prevStep, &step.Summary,
 	); err != nil {
 		return domain.RunStep{}, err
 	}
@@ -121,11 +122,23 @@ func scanRunStep(row rowScanner) (domain.RunStep, error) {
 	step.Kind = domain.StepKind(kind)
 	step.Status = domain.StepStatus(status)
 	step.ArtifactExpired = expired != 0
+	if exitCode.Valid {
+		value := int(exitCode.Int64)
+		step.ExitCode = &value
+	}
 	if prevStep.Valid {
 		value := prevStep.Int64
 		step.PrevStepSeq = &value
 	}
 	return step, nil
+}
+
+// nullInt converts a nullable int pointer into a driver value.
+func nullInt(value *int) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 // nullInt64 converts a nullable int64 pointer into a driver value.

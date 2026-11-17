@@ -121,13 +121,7 @@ func (s *Server) appendCaptureStep(ctx context.Context, run domain.Run, event do
 	if event.Type == domain.SourceFile {
 		kind = domain.StepKindCommand
 	}
-	status := domain.StepStatusOK
-	switch strings.TrimSpace(event.Metadata["status"]) {
-	case "error":
-		status = domain.StepStatusError
-	case "denied":
-		status = domain.StepStatusDenied
-	}
+	status, exitCode := deriveStepStatus(event.Metadata)
 	attempt := 1
 	if parsed, err := strconv.Atoi(strings.TrimSpace(event.Metadata["attempt"])); err == nil && parsed > 1 {
 		attempt = parsed
@@ -146,6 +140,8 @@ func (s *Server) appendCaptureStep(ctx context.Context, run domain.Run, event do
 		Kind:      kind,
 		Tool:      event.Metadata["tool"],
 		Status:    status,
+		ExitCode:  exitCode,
+		Cwd:       strings.TrimSpace(event.Metadata["cwd"]),
 		EventID:   event.ID,
 		Attempt:   attempt,
 		Summary:   runSummary(event),
@@ -159,6 +155,51 @@ func eventTime(event domain.SourceEvent) time.Time {
 		return event.OccurredAt.UTC()
 	}
 	return event.RecordedAt.UTC()
+}
+
+// toolEventKey derives the idempotency key for one tool call so a queue retry
+// cannot store the same call twice.
+func toolEventKey(req eventRequest) string {
+	callID := strings.TrimSpace(req.Metadata["call_id"])
+	if callID == "" {
+		return ""
+	}
+	session := strings.TrimSpace(req.SessionID)
+	if session == "" {
+		session = strings.TrimSpace(req.Metadata["session_id"])
+	}
+	if session == "" {
+		return ""
+	}
+	return session + ":" + callID
+}
+
+// deriveStepStatus turns host metadata into a step status without guessing:
+// an explicit denied/error wins, then a non-zero exit code, then a zero exit
+// code, and anything else is unknown.
+func deriveStepStatus(metadata map[string]string) (domain.StepStatus, *int) {
+	label := strings.TrimSpace(metadata["status"])
+	switch label {
+	case "denied":
+		return domain.StepStatusDenied, nil
+	case "error":
+		return domain.StepStatusError, nil
+	}
+	if strings.TrimSpace(metadata["error"]) != "" {
+		return domain.StepStatusError, nil
+	}
+	if raw := strings.TrimSpace(metadata["exit_code"]); raw != "" {
+		if code, err := strconv.Atoi(raw); err == nil {
+			if code != 0 {
+				return domain.StepStatusError, &code
+			}
+			return domain.StepStatusOK, &code
+		}
+	}
+	if label == "ok" {
+		return domain.StepStatusOK, nil
+	}
+	return domain.StepStatusUnknown, nil
 }
 
 // runSummary builds the one-line step summary retrieval reads.

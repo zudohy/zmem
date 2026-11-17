@@ -357,6 +357,8 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
         remember(toolErrors, key);
 
         const payload: ToolErrorInput = { content, tool: input.tool };
+        if (input.sessionID) payload.session_id = input.sessionID;
+        if (input.callID) payload.call_id = input.callID;
         const errorText = input.error?.trim();
         if (errorText) payload.error = errorText.slice(0, 500);
 

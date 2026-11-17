@@ -207,6 +207,69 @@ func TestCaptureEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("duplicate tool event is idempotent", func(t *testing.T) {
+		body := map[string]any{
+			"content":     "bash(echo dup): exit 0",
+			"type":        "tool",
+			"session_id":  "sess-dup",
+			"occurred_at": restTestNow.Format(time.RFC3339Nano),
+			"metadata":    map[string]string{"tool": "bash", "call_id": "dup-1", "status": "ok", "exit_code": "0"},
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			status, _, resp := client.do(http.MethodPost, "/v1/events", requestOptions{token: testTokenA, jsonBody: body})
+			if status != http.StatusCreated && status != http.StatusOK {
+				t.Fatalf("POST /v1/events attempt %d status = %d (body %s)", attempt, status, resp)
+			}
+		}
+
+		var events, steps int
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			if err := tx.QueryRow(`SELECT count(*) FROM source_events WHERE run_id IN (SELECT id FROM runs WHERE session_id = 'sess-dup')`).Scan(&events); err != nil {
+				return err
+			}
+			return tx.QueryRow(`SELECT count(*) FROM run_steps WHERE call_id = 'dup-1'`).Scan(&steps)
+		}); err != nil {
+			t.Fatalf("count duplicate rows: %v", err)
+		}
+		if events != 1 {
+			t.Fatalf("source_events for the duplicated call = %d, want 1", events)
+		}
+		if steps != 1 {
+			t.Fatalf("run_steps for the duplicated call = %d, want 1", steps)
+		}
+	})
+
+	t.Run("tool error produces a step", func(t *testing.T) {
+		var before int
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT count(*) FROM run_steps WHERE call_id = 'err-call' `).Scan(&before)
+		}); err != nil {
+			t.Fatalf("count before: %v", err)
+		}
+		status, _, resp := client.do(http.MethodPost, "/v1/tool-errors", requestOptions{
+			token: testTokenA,
+			jsonBody: map[string]any{
+				"content":    "bash: go test -> exit 1",
+				"tool":       "bash",
+				"error":      "exit status 1",
+				"session_id": "sess-err",
+				"call_id":    "err-call",
+			},
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("POST /v1/tool-errors status = %d (body %s)", status, resp)
+		}
+		var after int
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT count(*) FROM run_steps WHERE status = 'error'`).Scan(&after)
+		}); err != nil {
+			t.Fatalf("count after: %v", err)
+		}
+		if after <= 0 {
+			t.Fatal("a tool error produced no error step")
+		}
+	})
+
 	t.Run("unknown run and artifact are 404", func(t *testing.T) {
 		if status, _, body := client.do(http.MethodGet, "/v1/runs/run_missing", requestOptions{token: testTokenA}); status != http.StatusNotFound {
 			t.Fatalf("GET /v1/runs/run_missing status = %d, want 404 (body %s)", status, body)

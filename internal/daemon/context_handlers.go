@@ -36,9 +36,11 @@ type contextResponse struct {
 
 // toolErrorRequest is the POST /v1/tool-errors body.
 type toolErrorRequest struct {
-	Content string `json:"content"`
-	Tool    string `json:"tool"`
-	Error   string `json:"error"`
+	Content   string `json:"content"`
+	Tool      string `json:"tool"`
+	Error     string `json:"error"`
+	SessionID string `json:"session_id"`
+	CallID    string `json:"call_id"`
 }
 
 // toolErrorResponse returns the committed atom summary.
@@ -301,10 +303,14 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 		Trust:       domain.TrustTool,
 		Content:     redacted,
 		OccurredAt:  &now,
+		SessionID:   strings.TrimSpace(req.SessionID),
 		Metadata: map[string]string{
-			"tool":  strings.TrimSpace(req.Tool),
-			"error": truncateRunes(strings.TrimSpace(req.Error), 512),
-			"hook":  "tool.execute.after",
+			"tool":       strings.TrimSpace(req.Tool),
+			"error":      truncateRunes(strings.TrimSpace(req.Error), 512),
+			"hook":       "tool.execute.after",
+			"status":     "error",
+			"session_id": strings.TrimSpace(req.SessionID),
+			"call_id":    strings.TrimSpace(req.CallID),
 		},
 	})
 	if eventErr != nil {
@@ -360,6 +366,8 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
 		return
 	}
+
+	s.recordCaptureActivity(r.Context(), agent, toolEvent)
 
 	writeJSON(w, http.StatusCreated, toolErrorResponse{
 		EventID:         toolEvent.ID,
