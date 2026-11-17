@@ -72,6 +72,7 @@ ALTER TABLE source_events ADD COLUMN body TEXT NOT NULL DEFAULT '';
 ALTER TABLE source_events ADD COLUMN body_bytes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE source_events ADD COLUMN body_truncated INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE source_events ADD COLUMN body_sha256 TEXT NOT NULL DEFAULT '';
+ALTER TABLE source_events ADD COLUMN body_expired INTEGER NOT NULL DEFAULT 0;
 ```
 
 - `body`：截断后的正文（≤ 上限）；`body_bytes`：截断**前**的字节数；`body_truncated`：是否发生过截断；`body_sha256`：完整正文的哈希（用于"这条结果是否变过"的比对，不必存全文）。
@@ -91,7 +92,7 @@ ALTER TABLE source_events ADD COLUMN body_sha256 TEXT NOT NULL DEFAULT '';
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `tool` / `args` / `call_id` / `batch_id` | string | 已有 |
-| `status` | `ok` / `error` / `denied` | **由 `exit_code` 派生**：非 0 → `error`；缺失且无错误标记 → `ok`（并记 `exit_code_known=0`） |
+| `status` | `ok` / `error` / `denied` / `unknown` | 优先级：显式错误标记 → `error`；`exit_code` 非 0 → `error`；`exit_code=0` → `ok`；两者皆无 → **`unknown`**（不默认 `ok`） |
 | `exit_code` | string(int) | 从宿主 `output.metadata` 提取，取不到则缺省 |
 | `cwd` | string | 工具工作目录（有则记），用于"在哪跑的" |
 | `duration_ms` / `output_bytes` | string(int) | 已有 |
@@ -128,8 +129,8 @@ daemon handleEventCreate
 
 | 层 | TTL | 清理方式 |
 |---|---|---|
-| `body`（成功） | 7 天 | `PruneCapture` 增加一条：`UPDATE source_events SET body='' , body_truncated=1 WHERE type='tool' AND recorded_at < now-7d AND body <> ''` |
-| `body`（失败） | 30 天 | 同上（按 `metadata.status='error'` 或 trust/类型组合判断；实现时用 `body` 非空 + 时间窗，简单可测） |
+| `body`（成功） | 7 天 | `PruneCapture`：`UPDATE source_events SET body='', body_expired=1 WHERE type='tool' AND recorded_at < now-7d AND body <> ''` |
+| `body`（失败） | 30 天 | 同上，窗口 30 天；`body_expired=1` 与 `body_truncated` 分开 |
 | 事件行 | 30/90 天 | 现有 TTL |
 | `run_steps` | 90 天 | 不变 |
 | atom（失败聚合） | 现有 purge | 不变 |
@@ -184,3 +185,29 @@ daemon handleEventCreate
 1. 成功正文默认 **8 KB** 是否够用？备选 16 KB（体积翻倍，稳态 +1 MB）。
 2. 失败正文是否统一 32 KB，还是按工具类型（bash 32 KB、read 8 KB）区分？
 3. `.mem` 导出是否默认带 `body`（当前设计：带，可关）？
+
+## 12. 对照成熟项目的自检（6 处修正）
+
+| # | 问题 | 为什么会错 | 修正 |
+|---|---|---|---|
+| 1 | `status` 仍会默认 `ok` | 宿主 `output.metadata` 没有保证的 `exitCode`，设计却宣称由它派生；缺字段回退 `ok` 等于把猜测包装成事实 | `run_steps.status` 增加 `unknown`；优先级：错误标记 → exit_code 非 0 → exit_code=0 → unknown；UI 对 unknown 显示中性灰 |
+| 2 | TTL 清理复用 `body_truncated` | 清空正文是过期，不是被截断；同一标志会让消费方无法区分 | 新增 `body_expired`；与 `artifact_expired` 统一语义 |
+| 3 | `GET /v1/events/{id}` 只做 namespace 校验 | `source_events` 没有 visibility，同 namespace 的 subagent 可读 operator 的 shell 输出 | 按 `agent_id` 裁剪：写入者本人或 operator 可读，其余 404 |
+| 4 | 体积模型偏乐观 | 按均值 2 KB 估算，但 `read` 单条就可能 8 KB | 补最坏界（8 KB × 40 = 320 KB/会话，7 天稳态最坏约 11 MB）；增加 `ZMEM_BODY_SESSION_CAP`（默认 512 KB） |
+| 5 | 未声明 WAL 写放大 | 正文与 FTS、atoms 同库，每会话 40 条 8 KB 会推高 WAL 轮转与 VACUUM 成本 | 先内联；`capture_stats` 记录 body 最大/均值，连续一周均值 > 4 KB 或撞上限比例 > 30% 时切换为「≤2 KB 内联、更大落 artifacts」 |
+| 6 | 导出不含正文后 UI 展开为空 | `.mem` 默认不带 body，导入后 step 仍指向事件，展开是空串 | 导入时标记缺失，Runs 展开显示「正文未包含在归档中」 |
+
+### 12.1 与成熟项目再对照
+
+- **OpenHands**：observation 的 content 就是结果本身，没有摘要层；我们用 content=摘要 + body=正文。好处是过程摘要稳定，代价是两处真相，因此要求 body 只写不改、content 由插件生成而非从 body 推导。
+- **Letta**：不截断，靠上下文窗口；我们截断，但补首尾各半与显式字节数，损失可解释。
+- **Graphiti**：原文与派生分离且可关；对应 `ZMEM_BODY_ON=on|off`，关闭时退回今天的摘要模式。
+- **mem0 / LangMem**：结果不进事实层与我们一致；它们把成功经验抽成 episodic 记忆，我们由 retro 承担（只取 step 摘要，需引用 event_id 以便回溯）。
+
+### 12.2 修正后的落地顺序
+
+1. 迁移 006：body 五列 + `run_steps.exit_code/cwd` + status 增加 unknown
+2. 插件：首尾截断、sha256、exit_code/cwd、四态派生、`ZMEM_BODY_ON`
+3. daemon：写入路径 + `GET /v1/events/{id}`（按 agent 裁剪）
+4. prune：清空 body 置 `body_expired`；会话级 `ZMEM_BODY_SESSION_CAP`
+5. UI：Runs 展开 + unknown/过期/缺失三态提示
