@@ -65,7 +65,11 @@ only reads: no write path is exposed.
 | --- | --- |
 | ![inspector overview](docs/ui/01-overview.png) | ![inspector memories](docs/ui/02-memories.png) |
 
-![inspector graph](docs/ui/03-graph.png)
+| Graph | Runs |
+| --- | --- |
+| ![inspector graph](docs/ui/03-graph.png) | ![inspector runs](docs/ui/04-runs.png) |
+
+The **Runs** tab is read-only process data: each row is one prompt's trajectory, and the right pane lists its tool steps.
 
 The screenshots come from a throwaway copy of a real store: account-related atoms
 were removed before capture, and no credentials or account identifiers appear in
