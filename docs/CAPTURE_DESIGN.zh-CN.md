@@ -271,11 +271,13 @@ external (0) < tool (1) < derived (2) < user (3)
 - **同步上报**：并行工具时拖慢宿主——异步队列（§5.1）。
 - **边界靠猜**：自造"多轮=任务"的边界无法验证——用 `closed_by` 显式化（§6）。
 
-## 13. 待决策
+## 13. 决策记录（已定，可调）
 
-1. 失败摘要 atom 是否默认 on？我主张 on 但不进主 FTS（只走 failures lane）——这样"上次这个错误"能查到，又不污染事实召回。
-2. retro 由本地 `internal/llm` 生成还是复用宿主模型？前者离线可测，后者质量更好但需要新的宿主能力。
-3. `ZMEM_RUN_IDLE` 默认 30 分钟是否合适？（长任务会被误判为 `timeout`，但 timeout 不生成 retro，代价可控。）
+| # | 问题 | 决定 | 理由 | 可调 |
+|---|---|---|---|---|
+| D1 | 失败摘要是否成 atom | **成**：`kind=note`，按 `normalized_error` 聚合，**不进主 FTS** | "上次这个错误怎么修的"是核心场景；不索引则不会稀释事实召回 | `ZMEM_FAILURE_ATOMS=off` |
+| D2 | retro 由谁生成 | **本地 `internal/llm`**；抽取失败时宁可不生成，也不调用宿主模型 | 离线可测、不占宿主热路径；质量属于后续优化 | `ZMEM_RETRO=local\|off` |
+| D3 | `RUN_IDLE` 的语义与默认值 | **距该会话最后一个事件 30 分钟**（不是 run 总时长）；超时 → `closed_by=timeout`，不生成 retro | 用"无活动"而非"总时长"，长任务不会被误判 | `ZMEM_RUN_IDLE` |
 
 ## 14. 与成熟项目的差距登记（v2 自评，未修完）
 
@@ -317,7 +319,7 @@ external (0) < tool (1) < derived (2) < user (3)
 
 | 优先级 | 变更 | 改动位置 |
 |---|---|---|
-| P0-1 | 工具参数存"脱敏 + 截断 512 字符"摘要，`args_hash` 仅用于去重 | §4.1 `tool` 行、§5 |
+| P0-1 | 工具参数**按工具类型结构化抽取**（`bash → command`、`read/edit → path(+diff_stat)`，其余 512 字符兜底），`args_hash` 仅用于去重 | §4.1 `tool` 行、§5、§17 O5 |
 | P0-2 | 不复制 assistant 原文：`runs.transcript_ref` 指向宿主记录，retro 生成时按需读取（替代"assistant 摘要 atom"） | §4.3、§16.1 |
 | P0-3 | `run_steps` 增 `attempt`、`prev_step_id`，同 `args_hash` 连续失败只升 `attempt` | §4.3、§9 failures lane |
 | P0-4 | 失败聚合：同 `namespace + tool + normalized_error` 归并为一条 atom，带 `occurrence_count` / `last_seen_at` | §4.2、§9 |
@@ -469,3 +471,53 @@ run_steps      ≈ 40
 - **不采**：assistant 原文（用 `transcript_ref`）、全量消息（宿主职责）、env 值（没人采）、token 流/二进制/回放（宿主职责）。
 - **不采**的四类与成熟项目一致，不需要再讨论。
 - `decay.go`、RFM/BM25 融合、注入的 `episodes=false` 红线，均不受本轮修正影响。
+
+## 18. 就绪检查表
+
+### 18.1 已冻结（编码阶段不再改）
+
+| 项 | 值 |
+|---|---|
+| schema v2 | 3 张新表（`runs` / `run_steps` / `artifacts`）+ `source_events` 4 列，全部 additive |
+| 事件类型 | 复用现有 `type`：`message` / `tool` / `file` / `api` / `import` |
+| trust | `user` / `tool` / `external` / `derived`，派生内容取 `min(输入)` |
+| retro 粒度 | 会话级 1 条；仅 `status=failed` 的 run 额外一条 |
+| artifact TTL | 30 天（step 保留 90 天，靠 `artifact_expired` 兜底） |
+| 索引边界 | 只有 `memory_atoms` 进 `memory_fts`；失败 note atom 标记不索引 |
+| 注入红线 | `context` 注入恒为 `episodes=false` |
+| 过程查询 | 默认关闭，`--episodes` 或意图命中才开，episode 上限 30% 预算 |
+| provenance | `source_event_id` 必填，`occurred_at` 必填 |
+
+### 18.2 可调项（默认值即可开工）
+
+| 开关 | 默认 | 说明 |
+|---|---|---|
+| `ZMEM_CAPTURE` | `tools` | `full` 才额外采原文全文对应的场景 |
+| `ZMEM_KEEP_RAW` | `on` | 关掉则抽取后清空 `source_events.content` |
+| `ZMEM_FAILURE_ATOMS` | `on` | 失败摘要聚合成 note atom（不索引） |
+| `ZMEM_ARTIFACT_TTL` | `720h` | 30 天 |
+| `ZMEM_RAW_TTL` | `720h` | 30 天 |
+| `ZMEM_RUN_IDLE` | `30m` | 距最后一个事件 |
+| `ZMEM_RETRO` | `local` | 本地抽取器 |
+| `ZMEM_EMBEDDINGS` | `off` | 非目标，表保留 |
+
+### 18.3 开工顺序（M1）
+
+1. 迁移 `002_capture.sql` + `internal/domain` 类型（纯加法，行为不变，可先合）
+2. `internal/store` 读写 + 单测（此时外部行为仍为 v1）
+3. `internal/daemon`：`/v1/events` 接受 `type`、新增 `/v1/runs`、`handleToolError` 改为事件优先
+4. `plugin`：`tool.execute.before` 配对 + 成功上报 + 队列分级
+5. 跑一轮真实会话，按 §11 的 M1 验收项核对
+
+### 18.4 已知未决但不阻塞
+
+- backfill 脚本的幂等实现细节（按 `content_hash` 去重，独立事务）
+- UI 时间线视图（P2）
+- 向量检索（明确非目标，表保留）
+
+### 18.5 一致性自检（本轮已跑）
+
+- 全文无 `ZMEM_TOOL_ATOMS` 的现行用法（仅 §17 记录旧问题）
+- artifact TTL 全文统一为 30 天；step 仍 90 天
+- retro 全文统一为"会话级 + 失败 run 级"
+- `transcript_ref` / `vcs_ref` 在 DDL、Hook 契约、验收项三处一致
