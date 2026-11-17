@@ -15,6 +15,8 @@ export const MAX_TOOL_ERROR_CHARS = 32_000;
 export const MAX_TOOL_ARGS_CHARS = 512;
 export const MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 export const MAX_TOOL_SUMMARY_CHARS = 512;
+// Upload cap before daemon-side redaction; the daemon truncates further.
+export const MAX_TOOL_BODY_UPLOAD = 64 * 1024;
 // Tool starts are held only long enough to pair with the matching result.
 export const MAX_PENDING_TOOL_STARTS = 256;
 // Capture events buffered between flushes; the oldest is dropped on overflow.
@@ -75,6 +77,7 @@ export interface ToolResultInput {
   args?: string;
   exitCode?: number;
   outputBytes?: number;
+  body?: string;
 }
 
 export interface DecisionInput {

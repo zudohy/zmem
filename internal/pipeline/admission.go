@@ -65,6 +65,8 @@ type SourceEventInput struct {
 	ParentEventID  string
 	// Trust defaults from Type: tool -> tool, import -> external, else user.
 	Trust domain.Trust
+	// Body is the bounded tool-result payload; it is redacted and truncated here.
+	Body string
 }
 
 // Admission validates, redacts, and persists source events. The zero value is
@@ -85,14 +87,15 @@ const sourceEventInsertSQL = `
 INSERT INTO source_events (
     id, namespace_id, agent_id, type, content, content_hash,
     idempotency_key, trust, occurred_at, recorded_at, metadata, redaction_report,
-    session_id, run_id, parent_event_id, bytes
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    session_id, run_id, parent_event_id, bytes, body, body_bytes, body_truncated, body_sha256
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // sourceEventSelectColumns is the column order scanSourceEvent expects.
 const sourceEventSelectColumns = `
     id, namespace_id, COALESCE(agent_id, ''), type, content, content_hash,
     COALESCE(idempotency_key, ''), trust, occurred_at, recorded_at, metadata,
-    redaction_report, session_id, run_id, parent_event_id, bytes`
+    redaction_report, session_id, run_id, parent_event_id, bytes,
+    body, body_bytes, body_truncated, body_sha256`
 
 // rowScanner is satisfied by *sql.Row.
 type rowScanner interface {
@@ -219,6 +222,11 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			return fmt.Errorf("pipeline: encode redaction report: %w", err)
 		}
 
+		redactedBody, bodyReport := redactor.Redact(input.Body)
+		mergeCounts(report, bodyReport)
+		bodyText, bodyWasTruncated := truncateHeadTail(redactedBody, bodyLimitBytes(input.Metadata))
+		bodyDigest := sha256.Sum256([]byte(redactedBody))
+
 		hash := sha256.Sum256([]byte(redactedContent))
 		trust := input.Trust
 		if trust == "" {
@@ -240,6 +248,10 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			RunID:           strings.TrimSpace(input.RunID),
 			ParentEventID:   strings.TrimSpace(input.ParentEventID),
 			Bytes:           int64(len(redactedContent)),
+			Body:            bodyText,
+			BodyBytes:       int64(len([]byte(redactedBody))),
+			BodyTruncated:   bodyWasTruncated,
+			BodySHA256:      hex.EncodeToString(bodyDigest[:]),
 			OccurredAt:      occurredAt,
 			RecordedAt:      recordedAt,
 			Metadata:        metadata,
@@ -266,6 +278,10 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			event.RunID,
 			event.ParentEventID,
 			event.Bytes,
+			event.Body,
+			event.BodyBytes,
+			boolInt(event.BodyTruncated),
+			event.BodySHA256,
 		); err != nil {
 			return fmt.Errorf("pipeline: insert source event: %w", err)
 		}
@@ -281,6 +297,40 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 		return domain.SourceEvent{}, false, err
 	}
 	return stored, created, nil
+}
+
+// bodyLimitBytes keeps successful output small and gives failures room for a
+// stack trace. Truncation itself happens after redaction.
+func bodyLimitBytes(metadata map[string]string) int {
+	if strings.TrimSpace(metadata["status"]) == "error" || strings.TrimSpace(metadata["error"]) != "" {
+		return 32 * 1024
+	}
+	return 8 * 1024
+}
+
+// truncateHeadTail keeps the head and the tail, marking the gap. Trailing lines
+// usually carry the failure, so dropping only the head would lose the point.
+func truncateHeadTail(text string, limit int) (string, bool) {
+	runes := []rune(text)
+	if limit <= 0 || len(runes) <= limit {
+		return text, false
+	}
+	marker := fmt.Sprintf("\n[... truncated %d bytes ...]\n", len([]byte(text))-limit)
+	keep := limit - len([]rune(marker))
+	if keep < 1 {
+		keep = 1
+	}
+	head := keep / 2
+	tail := keep - head
+	return string(runes[:head]) + marker + string(runes[len(runes)-tail:]), true
+}
+
+// boolInt renders a bool the way SQLite expects it.
+func boolInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 // defaultTrustForType maps a source type onto the trust level it implies.
@@ -357,6 +407,9 @@ func scanSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 		metadataJSON, reportJSON string
 		sessionID, runID         string
 		parentEventID            string
+		body                     string
+		bodyBytes, bodyTrunc     int64
+		bodySHA                  string
 		byteCount                int64
 	)
 	if err := row.Scan(
@@ -376,6 +429,10 @@ func scanSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 		&runID,
 		&parentEventID,
 		&byteCount,
+		&body,
+		&bodyBytes,
+		&bodyTrunc,
+		&bodySHA,
 	); err != nil {
 		return domain.SourceEvent{}, err
 	}
@@ -397,6 +454,10 @@ func scanSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 	event.RunID = runID
 	event.ParentEventID = parentEventID
 	event.Bytes = byteCount
+	event.Body = body
+	event.BodyBytes = bodyBytes
+	event.BodyTruncated = bodyTrunc != 0
+	event.BodySHA256 = bodySHA
 	if occurredAt.Valid {
 		converted := time.UnixMicro(occurredAt.Int64).UTC()
 		event.OccurredAt = &converted

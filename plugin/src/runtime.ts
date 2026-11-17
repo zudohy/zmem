@@ -83,6 +83,7 @@ export interface EventInput {
   extract?: boolean;
   session_id?: string;
   run_id?: string;
+  body?: string;
   trust?: string;
   occurred_at?: string;
 }

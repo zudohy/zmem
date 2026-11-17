@@ -261,6 +261,7 @@ var MAX_TOOL_ERROR_CHARS = 32000;
 var MAX_TOOL_ARGS_CHARS = 512;
 var MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 var MAX_TOOL_SUMMARY_CHARS = 512;
+var MAX_TOOL_BODY_UPLOAD = 64 * 1024;
 var MAX_PENDING_TOOL_STARTS = 256;
 var MAX_QUEUED_EVENTS = 256;
 var QUEUE_FLUSH_INTERVAL_MS = 1000;
@@ -681,6 +682,7 @@ function createHookCore(deps = {}) {
         const durationMs = started ? Math.max(0, now() - started.startedAt) : 0;
         const tool = (input.tool ?? started?.tool ?? "tool").trim() || "tool";
         const args = (input.args ?? started?.args ?? "").trim();
+        const body = (input.body ?? "").slice(0, MAX_TOOL_BODY_UPLOAD);
         const rawSummary = (input.summary ?? "").trim();
         const head = args ? `${tool}(${args})` : tool;
         const summary = (rawSummary ? `${head}: ${rawSummary}` : `${head}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
@@ -706,6 +708,7 @@ function createHookCore(deps = {}) {
           await client.event({
             content: summary,
             type: "tool",
+            body: body || undefined,
             metadata,
             extract: false
           });
@@ -1046,7 +1049,8 @@ function createMemoryHooks(deps = {}) {
             callID: input.callID,
             tool: input.tool,
             summary: typeof output?.title === "string" ? output.title : undefined,
-            outputBytes: typeof output?.output === "string" ? output.output.length : 0
+            outputBytes: typeof output?.output === "string" ? output.output.length : 0,
+            body: typeof output?.output === "string" ? output.output : undefined
           });
           return;
         }
@@ -1483,7 +1487,8 @@ async function registerMemoryHooksV2(context, deps = {}) {
             callID: stringField(input.id) || undefined,
             tool: stringField(input.tool) || undefined,
             summary: stringField(input.title) || undefined,
-            outputBytes: typeof input.output === "string" ? input.output.length : 0
+            outputBytes: typeof input.output === "string" ? input.output.length : 0,
+            body: typeof input.output === "string" ? input.output : undefined
           });
           return;
         }

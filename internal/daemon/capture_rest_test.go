@@ -207,6 +207,57 @@ func TestCaptureEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("tool body is bounded, redacted and hashed", func(t *testing.T) {
+		big := strings.Repeat("build line\n", 4000) + "Bearer sk-live-1234567890\n"
+		status, _, resp := client.do(http.MethodPost, "/v1/events", requestOptions{
+			token: testTokenA,
+			jsonBody: map[string]any{
+				"content":    "bash(big): exit 0",
+				"type":       "tool",
+				"session_id": "sess-body",
+				"body":       big,
+				"metadata":   map[string]string{"tool": "bash", "call_id": "body-1", "status": "ok", "exit_code": "0"},
+			},
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("POST /v1/events status = %d (body %s)", status, resp)
+		}
+
+		var (
+			body      string
+			bodyBytes int64
+			truncated int64
+			expired   int64
+			digest    string
+		)
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT body, body_bytes, body_truncated, body_expired, body_sha256
+FROM source_events WHERE run_id IN (SELECT id FROM runs WHERE session_id = 'sess-body')`).
+				Scan(&body, &bodyBytes, &truncated, &expired, &digest)
+		}); err != nil {
+			t.Fatalf("read stored body: %v", err)
+		}
+
+		if truncated != 1 {
+			t.Fatalf("body_truncated = %d, want 1", truncated)
+		}
+		if bodyBytes <= 8*1024 {
+			t.Fatalf("body_bytes = %d, want the original size above the cap", bodyBytes)
+		}
+		if !strings.Contains(body, "truncated") {
+			t.Fatal("truncated body has no marker")
+		}
+		if strings.Contains(body, "sk-live-1234567890") {
+			t.Fatal("stored body still carries the secret")
+		}
+		if len(digest) != 64 {
+			t.Fatalf("body_sha256 length = %d, want 64", len(digest))
+		}
+		if expired != 0 {
+			t.Fatalf("body_expired = %d, want 0 for a fresh event", expired)
+		}
+	})
+
 	t.Run("duplicate tool event is idempotent", func(t *testing.T) {
 		body := map[string]any{
 			"content":     "bash(echo dup): exit 0",

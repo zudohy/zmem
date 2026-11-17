@@ -8,6 +8,7 @@ import {
   MAX_QUEUED_EVENTS,
   QUEUE_FLUSH_BATCH,
   QUEUE_FLUSH_INTERVAL_MS,
+  MAX_TOOL_BODY_UPLOAD,
   MAX_TOOL_SUMMARY_CHARS,
   captureKey,
   createTaskTracker,
@@ -213,6 +214,7 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
         const durationMs = started ? Math.max(0, now() - started.startedAt) : 0;
         const tool = (input.tool ?? started?.tool ?? "tool").trim() || "tool";
         const args = (input.args ?? started?.args ?? "").trim();
+        const body = (input.body ?? "").slice(0, MAX_TOOL_BODY_UPLOAD);
         const rawSummary = (input.summary ?? "").trim();
         const head = args ? `${tool}(${args})` : tool;
         const summary = (rawSummary ? `${head}: ${rawSummary}` : `${head}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
@@ -236,6 +238,7 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
           await client.event({
             content: summary,
             type: "tool",
+            body: body || undefined,
             metadata,
             extract: false,
           });

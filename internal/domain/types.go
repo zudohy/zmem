@@ -134,6 +134,11 @@ type SourceEvent struct {
 	RunID           string
 	ParentEventID   string
 	Bytes           int64
+	Body            string
+	BodyBytes       int64
+	BodyTruncated   bool
+	BodyExpired     bool
+	BodySHA256      string
 	OccurredAt      *time.Time
 	RecordedAt      time.Time
 	Metadata        map[string]string

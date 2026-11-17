@@ -304,6 +304,7 @@ export async function registerMemoryHooksV2(
             summary: stringField(input.title) || undefined,
             outputBytes:
               typeof input.output === "string" ? input.output.length : 0,
+            body: typeof input.output === "string" ? input.output : undefined,
           });
           return;
         }

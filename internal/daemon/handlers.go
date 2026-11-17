@@ -157,6 +157,7 @@ type eventRequest struct {
 	RunID          string            `json:"run_id"`
 	ParentEventID  string            `json:"parent_event_id"`
 	Trust          string            `json:"trust"`
+	Body           string            `json:"body"`
 }
 
 type atomPatchRequest struct {
@@ -255,6 +256,7 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 			RunID:          req.RunID,
 			ParentEventID:  req.ParentEventID,
 			Trust:          domain.Trust(req.Trust),
+			Body:           req.Body,
 		})
 		return ingestErr
 	})

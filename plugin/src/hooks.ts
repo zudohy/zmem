@@ -222,6 +222,7 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
             tool: input.tool,
             summary: typeof output?.title === "string" ? output.title : undefined,
             outputBytes: typeof output?.output === "string" ? output.output.length : 0,
+            body: typeof output?.output === "string" ? output.output : undefined,
           });
           return;
         }
