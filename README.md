@@ -131,7 +131,9 @@ For installation, daemon management, export and import, the OpenCode plugin,
 MCP configuration, and troubleshooting, read [docs/OPERATOR.md](docs/OPERATOR.md).
 For the data handling, read [docs/PRIVACY.md](docs/PRIVACY.md). For the threat
 model, exact dependency allowlist, and residual risks, read
-[docs/SECURITY.md](docs/SECURITY.md).
+[docs/SECURITY.md](docs/SECURITY.md). For what the capture layer records today,
+why tool output is treated as untrusted, and the proposed schema v2, read
+[docs/CAPTURE_DESIGN.zh-CN.md](docs/CAPTURE_DESIGN.zh-CN.md) (Chinese).
 
 ## Layout
 
@@ -149,7 +151,7 @@ internal/pipeline/  admission, redaction, atomization, normalization, commit
 internal/retrieval/ BM25, entity, RRF, decay, context assembly
 internal/store/     SQLite schema, migrations, FTS5, backups
 plugin/             OpenCode TypeScript plugin
-docs/               operator guide, privacy note, security audit
+docs/               operator guide, privacy note, security audit, capture design
 scripts/            bootstrap, release, docs verifier, security verifier, OpenCode smoke
 testdata/           fixtures and test databases
 ```
