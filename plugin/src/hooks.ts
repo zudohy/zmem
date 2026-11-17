@@ -32,6 +32,8 @@ export type MemoryHooks = {
   "experimental.session.compacting": NonNullable<
     Hooks["experimental.session.compacting"]
   >;
+  "permission.ask": NonNullable<Hooks["permission.ask"]>;
+  "command.execute.before": NonNullable<Hooks["command.execute.before"]>;
   "tool.execute.before": NonNullable<Hooks["tool.execute.before"]>;
   "tool.execute.after": NonNullable<Hooks["tool.execute.after"]>;
   flush(): Promise<void>;
@@ -158,6 +160,33 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
         const text = await core.compactingContext(sessionID);
         if (!text) return;
         output.context.push(text);
+      } catch {
+        return;
+      }
+    },
+
+    "permission.ask": async (input, output) => {
+      try {
+        const record = (input ?? {}) as Record<string, unknown>;
+        core.recordDecision({
+          sessionID: typeof record.sessionID === "string" ? record.sessionID : undefined,
+          kind: "permission",
+          decision: typeof output?.status === "string" ? output.status : undefined,
+          permission: typeof record.type === "string" ? record.type : undefined,
+        });
+      } catch {
+        return;
+      }
+    },
+
+    "command.execute.before": async (input) => {
+      try {
+        core.recordDecision({
+          sessionID: input.sessionID,
+          kind: "command",
+          command: input.command,
+          arguments: input.arguments,
+        });
       } catch {
         return;
       }

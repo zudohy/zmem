@@ -82,16 +82,26 @@ type pruneRequest struct {
 // pruneResponse reports one retention pass. DBBytesBefore/After cover the
 // database and WAL files; source_events and memory_events are never pruned.
 type pruneResponse struct {
-	Expired           int      `json:"expired"`
-	Atoms             []string `json:"atoms"`
-	Purged            int      `json:"purged"`
-	PurgedAtoms       []string `json:"purged_atoms"`
-	JobsDeleted       int64    `json:"jobs_deleted"`
-	EmbeddingsDeleted int64    `json:"embeddings_deleted"`
-	DBBytesBefore     int64    `json:"db_bytes_before"`
-	DBBytesAfter      int64    `json:"db_bytes_after"`
-	Vacuumed          bool     `json:"vacuumed"`
-	VacuumError       string   `json:"vacuum_error,omitempty"`
+	Expired           int               `json:"expired"`
+	Atoms             []string          `json:"atoms"`
+	Purged            int               `json:"purged"`
+	PurgedAtoms       []string          `json:"purged_atoms"`
+	JobsDeleted       int64             `json:"jobs_deleted"`
+	EmbeddingsDeleted int64             `json:"embeddings_deleted"`
+	DBBytesBefore     int64             `json:"db_bytes_before"`
+	DBBytesAfter      int64             `json:"db_bytes_after"`
+	Vacuumed          bool              `json:"vacuumed"`
+	VacuumError       string            `json:"vacuum_error,omitempty"`
+	Capture           *capturePruneView `json:"capture,omitempty"`
+}
+
+// capturePruneView reports what the process-data prune removed.
+type capturePruneView struct {
+	Messages  int64 `json:"messages"`
+	Tools     int64 `json:"tools"`
+	Steps     int64 `json:"steps"`
+	Runs      int64 `json:"runs"`
+	Artifacts int64 `json:"artifacts"`
 }
 
 // handleAtomCreate runs the full admission, extraction, normalization,
@@ -218,6 +228,14 @@ func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authe
 		writeAtomMutationError(w, err)
 		return
 	}
+	captureReport, captureErr := s.store.PruneCapture(r.Context(), store.CapturePrunePolicy{Now: s.currentTime()})
+	expiredArtifacts := 0
+	if captureErr == nil {
+		ids, artifactErr := s.store.ExpireArtifacts(r.Context(), s.currentTime())
+		if artifactErr == nil {
+			expiredArtifacts = len(ids)
+		}
+	}
 	response := pruneResponse{
 		Expired:           report.Expired,
 		Atoms:             report.ExpiredAtomIDs,
@@ -229,6 +247,13 @@ func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authe
 		DBBytesAfter:      report.DBBytesAfter,
 		Vacuumed:          report.Vacuumed,
 		VacuumError:       report.VacuumError,
+		Capture: &capturePruneView{
+			Messages:  captureReport.Messages,
+			Tools:     captureReport.Tools,
+			Steps:     captureReport.Steps,
+			Runs:      captureReport.Runs,
+			Artifacts: int64(expiredArtifacts),
+		},
 	}
 	if response.Atoms == nil {
 		response.Atoms = []string{}

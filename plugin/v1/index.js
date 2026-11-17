@@ -562,6 +562,40 @@ function createHookCore(deps = {}) {
         return;
       }
     },
+    recordDecision(input) {
+      try {
+        const isCommand = input.kind === "command";
+        const detail = isCommand ? [input.command, input.arguments].filter(Boolean).join(" ") : [input.permission, input.decision].filter(Boolean).join(" -> ");
+        const text = (detail || input.kind).trim().slice(0, MAX_TOOL_SUMMARY_CHARS);
+        if (!text)
+          return;
+        const metadata = {
+          source: "opencode",
+          hook: isCommand ? "command.execute.before" : "permission.ask",
+          kind: input.kind
+        };
+        if (input.sessionID)
+          metadata.session_id = input.sessionID;
+        if (input.decision)
+          metadata.decision = input.decision;
+        if (input.permission)
+          metadata.permission = input.permission;
+        if (isCommand && input.command)
+          metadata.command = input.command.slice(0, 200);
+        const task = (async () => {
+          try {
+            await client.event({ content: text, type: "api", metadata, extract: false });
+            hookTrace({ kind: "decision", decision_kind: input.kind, text_length: text.length });
+          } catch (error) {
+            noteFailure(error);
+            hookTrace({ kind: "decision", decision_kind: input.kind, error: errorCode(error) });
+          }
+        })();
+        tracker.track(task);
+      } catch {
+        return;
+      }
+    },
     reportToolResult(input) {
       try {
         const key = toolStartKey(input);
@@ -875,6 +909,31 @@ function createMemoryHooks(deps = {}) {
         if (!text)
           return;
         output.context.push(text);
+      } catch {
+        return;
+      }
+    },
+    "permission.ask": async (input, output) => {
+      try {
+        const record = input ?? {};
+        core.recordDecision({
+          sessionID: typeof record.sessionID === "string" ? record.sessionID : undefined,
+          kind: "permission",
+          decision: typeof output?.status === "string" ? output.status : undefined,
+          permission: typeof record.type === "string" ? record.type : undefined
+        });
+      } catch {
+        return;
+      }
+    },
+    "command.execute.before": async (input) => {
+      try {
+        core.recordDecision({
+          sessionID: input.sessionID,
+          kind: "command",
+          command: input.command,
+          arguments: input.arguments
+        });
       } catch {
         return;
       }

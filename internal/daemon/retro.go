@@ -55,8 +55,11 @@ func (s *Server) closeRunWithRetro(ctx context.Context, agent authenticatedAgent
 	}
 
 	status := domain.RunAbandoned
-	if closedBy == domain.ClosedByFailure {
+	switch closedBy {
+	case domain.ClosedByFailure:
 		status = domain.RunFailed
+	case domain.ClosedByStop, domain.ClosedByCompaction:
+		status = domain.RunDone
 	}
 	_, _ = s.store.CloseRun(ctx, run.ID, status, closedBy, eventTime(event), summaryAtomID)
 }

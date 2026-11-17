@@ -19,6 +19,7 @@ import {
   type HookClient,
   type HookCore,
   type HookDeps,
+  type DecisionInput,
   type ToolErrorCaptureInput,
   type ToolResultInput,
   type ToolStartInput,
@@ -120,6 +121,40 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
           if (!oldest.done) toolStarts.delete(oldest.value);
         }
         toolStarts.set(key, { tool: input.tool ?? "", startedAt: now() });
+      } catch {
+        return;
+      }
+    },
+
+    recordDecision(input: DecisionInput): void {
+      try {
+        const isCommand = input.kind === "command";
+        const detail = isCommand
+          ? [input.command, input.arguments].filter(Boolean).join(" ")
+          : [input.permission, input.decision].filter(Boolean).join(" -> ");
+        const text = (detail || input.kind).trim().slice(0, MAX_TOOL_SUMMARY_CHARS);
+        if (!text) return;
+
+        const metadata: Record<string, string> = {
+          source: "opencode",
+          hook: isCommand ? "command.execute.before" : "permission.ask",
+          kind: input.kind,
+        };
+        if (input.sessionID) metadata.session_id = input.sessionID;
+        if (input.decision) metadata.decision = input.decision;
+        if (input.permission) metadata.permission = input.permission;
+        if (isCommand && input.command) metadata.command = input.command.slice(0, 200);
+
+        const task = (async () => {
+          try {
+            await client.event({ content: text, type: "api", metadata, extract: false });
+            hookTrace({ kind: "decision", decision_kind: input.kind, text_length: text.length });
+          } catch (error) {
+            noteFailure(error);
+            hookTrace({ kind: "decision", decision_kind: input.kind, error: errorCode(error) });
+          }
+        })();
+        tracker.track(task);
       } catch {
         return;
       }

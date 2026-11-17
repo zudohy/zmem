@@ -70,10 +70,20 @@ export interface ToolResultInput {
   outputBytes?: number;
 }
 
+export interface DecisionInput {
+  sessionID?: string;
+  kind: "permission" | "command";
+  decision?: string;
+  permission?: string;
+  command?: string;
+  arguments?: string;
+}
+
 export interface HookCore {
   capture(input: CaptureInput): void;
   noteToolStart(input: ToolStartInput): void;
   reportToolResult(input: ToolResultInput): void;
+  recordDecision(input: DecisionInput): void;
   injectContext(key: string, query: string): Promise<string | null>;
   compactingContext(sessionID: string): Promise<string | null>;
   reportToolError(input: ToolErrorCaptureInput): void;

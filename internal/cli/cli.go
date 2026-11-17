@@ -82,6 +82,8 @@ Commands:
   daemon start [--addr H:P] [--tls-cert F --tls-key F]
   daemon stop|status                     Manage the daemon
   mcp --stdio                            Run the MCP JSON-RPC bridge over stdio
+  runs list [--session ID] [--limit N]    List captured runs, newest first
+  runs show <run-id>                     Show one run and its steps
   ui [--addr H:P]                         Serve the read-only zmem Inspector (default 127.0.0.1:7718)
 
 Loopback binds use plain HTTP by default. A non-loopback --addr requires
@@ -125,6 +127,7 @@ var commands = map[string]commandFunc{
 	"init":      cmdInit,
 	"add":       cmdAdd,
 	"search":    cmdSearch,
+	"runs":      cmdRuns,
 	"get":       cmdGet,
 	"list":      cmdList,
 	"update":    cmdUpdate,
