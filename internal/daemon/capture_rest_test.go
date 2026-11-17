@@ -111,21 +111,60 @@ func TestCaptureEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("run list is empty and scoped", func(t *testing.T) {
+	t.Run("tool event creates a run with one step", func(t *testing.T) {
 		status, _, body := client.do(http.MethodGet, "/v1/runs?session_id=sess-capture", requestOptions{token: testTokenA})
 		if status != http.StatusOK {
 			t.Fatalf("GET /v1/runs status = %d, want 200 (body %s)", status, body)
 		}
-		var doc struct {
+		var list struct {
 			Runs []struct {
-				ID string `json:"id"`
+				ID     string `json:"id"`
+				Goal   string `json:"goal"`
+				Status string `json:"status"`
 			} `json:"runs"`
 		}
-		if err := json.Unmarshal(body, &doc); err != nil {
+		if err := json.Unmarshal(body, &list); err != nil {
 			t.Fatalf("decode runs: %v", err)
 		}
-		if len(doc.Runs) != 0 {
-			t.Fatalf("runs = %#v, want none before any run is created", doc.Runs)
+		if len(list.Runs) != 1 {
+			t.Fatalf("runs = %#v, want exactly one", list.Runs)
+		}
+		run := list.Runs[0]
+		if run.Status != "open" {
+			t.Fatalf("run status = %q, want open", run.Status)
+		}
+
+		status, _, body = client.do(http.MethodGet, "/v1/runs/"+run.ID, requestOptions{token: testTokenA})
+		if status != http.StatusOK {
+			t.Fatalf("GET /v1/runs/{id} status = %d, want 200 (body %s)", status, body)
+		}
+		var detail struct {
+			Run struct {
+				ID string `json:"id"`
+			} `json:"run"`
+			Steps []struct {
+				Kind    string `json:"kind"`
+				Tool    string `json:"tool"`
+				Status  string `json:"status"`
+				EventID string `json:"event_id"`
+				Summary string `json:"summary"`
+			} `json:"steps"`
+		}
+		if err := json.Unmarshal(body, &detail); err != nil {
+			t.Fatalf("decode run detail: %v", err)
+		}
+		if detail.Run.ID != run.ID {
+			t.Fatalf("detail run id = %q, want %q", detail.Run.ID, run.ID)
+		}
+		if len(detail.Steps) != 1 {
+			t.Fatalf("steps = %#v, want one", detail.Steps)
+		}
+		step := detail.Steps[0]
+		if step.Kind != "tool" || step.Tool != "bash" || step.Status != "ok" {
+			t.Fatalf("step = %#v, want tool/bash/ok", step)
+		}
+		if step.EventID == "" || step.Summary == "" {
+			t.Fatalf("step lacks provenance or summary: %#v", step)
 		}
 	})
 

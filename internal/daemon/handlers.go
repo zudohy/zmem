@@ -259,6 +259,9 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 		return
 	}
 
+	if created {
+		s.recordCaptureActivity(r.Context(), agent, stored)
+	}
 	if created && req.Extract && s.llm != nil {
 		s.enqueueExtraction(stored, agent)
 	}

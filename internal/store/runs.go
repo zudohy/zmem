@@ -195,6 +195,57 @@ func (s *Store) ListRuns(ctx context.Context, filter RunFilter) ([]domain.Run, e
 	return runs, nil
 }
 
+// FindOpenRun returns the newest open run for a session in a namespace.
+func (s *Store) FindOpenRun(ctx context.Context, sessionID, namespaceID string) (domain.Run, bool, error) {
+	if s == nil || s.db == nil {
+		return domain.Run{}, false, fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return domain.Run{}, false, nil
+	}
+	query := `SELECT` + storedRunColumns + ` FROM runs
+         WHERE session_id = ? AND status = ?`
+	args := []any{sessionID, string(domain.RunOpen)}
+	if namespace := strings.TrimSpace(namespaceID); namespace != "" {
+		query += ` AND namespace_id = ?`
+		args = append(args, namespace)
+	}
+	query += ` ORDER BY started_at DESC LIMIT 1`
+
+	run, err := scanRun(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Run{}, false, nil
+	}
+	if err != nil {
+		return domain.Run{}, false, fmt.Errorf("store: find open run: %w", err)
+	}
+	return run, true, nil
+}
+
+// AttachSourceEventRun records which run an event belongs to.
+func (s *Store) AttachSourceEventRun(ctx context.Context, eventID, runID string) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if strings.TrimSpace(eventID) == "" {
+		return fmt.Errorf("%w: source_event.id", domain.ErrMissingID)
+	}
+	return s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE source_events SET run_id = ? WHERE id = ?`, strings.TrimSpace(runID), eventID); err != nil {
+			return fmt.Errorf("store: attach source event %s to run %s: %w", eventID, runID, err)
+		}
+		return nil
+	})
+}
+
 // getRunTx loads one run inside an open write transaction.
 func getRunTx(ctx context.Context, tx *sql.Tx, id string) (domain.Run, error) {
 	row := tx.QueryRowContext(ctx, `SELECT`+storedRunColumns+` FROM runs WHERE id = ?`, id)

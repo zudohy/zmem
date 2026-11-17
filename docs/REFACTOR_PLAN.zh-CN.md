@@ -88,7 +88,8 @@
 
 - [ ] **改** `hooks.ts` —— 新增 `tool.execute.before` 配对；`tool.execute.after` **成功也上报**；`permission.ask`；`command.execute.before`；会话结束
 - [ ] **改** `v2-hooks.ts` —— 同上（V2 session/tool hook 形态）
-- [ ] **改** `hook-core.ts` —— 内存环形队列（256）、1s/32 条 flush、溢出丢最旧并计数、`call_id` 5 分钟清理、去抖
+- [x] **改** `hook-core.ts` —— `call_id` 配对表（上限 256，淘汰最旧）与成功上报
+- [ ] **改** `hook-core.ts` —— 内存环形队列、批量 flush、溢出计数
 - [ ] **改** `runtime.ts` —— `SourceEvent` 新载荷（`type`/`occurred_at`/`metadata`）与批量提交
 - [ ] **改** `probe.ts` —— 暴露 `pending` / `dropped` / `lastFlushAt`
 - [ ] **不改** `tools.ts` —— 六个工具契约不变
@@ -169,3 +170,32 @@
 - [ ] `daemon`：`/v1/events` 接受 `type=tool`；新增 `GET /v1/runs`、`/v1/runs/{id}`、`/v1/artifacts/{id}`
 - [ ] `context_handlers.go`：`handleToolError` 改为事件优先
 - [ ] `plugin`：`tool.execute.before` 配对 + 成功上报 + 队列分级
+
+### 已完成（过程闭环，真实会话验证）
+
+- [x] run 生命周期：消息事件自动开 run；同一会话下一条消息把上一个 open run 以 `next_prompt` 关闭；`vcs_ref` 从 metadata.project 采样 `branch@sha`
+- [x] 事件归属：`source_events.run_id` 回填；工具事件自动生成 `run_steps`（kind/tool/status/attempt/duration/event_id/summary）
+- [x] `internal/daemon/runs.go`：`recordCaptureActivity` / `appendCaptureStep` / `eventTime`（优先 occurred_at）
+- [x] `store.FindOpenRun`、`store.AttachSourceEventRun`
+
+冒烟输出（临时 home、端口 7793、两条消息 + 三次工具）：
+
+```text
+run run_f3cf... status=open      closed_by=          vcs=main@af7aeae goal='now check the runs endpoint'
+run run_e8e6... status=abandoned closed_by=next_prompt vcs=main@af7aeae goal='refactor the capture layer so tool results are recorded'
+run run_e8e6... steps=3
+  [1] tool bash ok    attempt=1 event=fd90... :: bash: go build ./... -> exit 0
+  [2] tool bash error attempt=1 event=8552... :: bash: go test ./... -> exit 1: TestPruneFlags unauthorized
+  [3] tool bash ok    attempt=1 event=0959... :: bash: go test ./internal/store -> exit 0
+```
+
+### 尚未实现（按设计顺序）
+
+- [ ] 失败摘要聚合（`occurrence_count` / `last_seen_at`，不索引）
+- [ ] retro 生成（会话级；失败 run 额外一条）
+- [ ] 分层 TTL：`source_events` / `run_steps` / `artifacts` 的清理与 artifact GC job
+- [ ] 导出规则：artifact 不导出、导入后标记缺失
+- [ ] CLI：`zmem runs list|show`、`search --episodes`
+- [ ] 检索双入口：episode lane / failures lane（当前过程表不参与 FTS，隔离已成立，缺的是主动召回）
+- [ ] 插件队列：批量 flush 与 dropped 指标
+- [ ] `permission.ask`、`command.execute.before`、`session_source`、`parent_run_id`
