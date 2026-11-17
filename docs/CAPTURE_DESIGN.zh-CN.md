@@ -390,3 +390,44 @@ run_steps      ≈ 40
 3. 为了"方便"把 artifact 全文内联进事件 → 体积和时间戳一起爆。
 
 这三条都不在"要不要采"的层面，而在"采了往哪儿放"的层面——所以本设计的防线不是克制采集，而是**分层 + 索引隔离 + 显式触发**。
+
+## 16. 四个"不采"的复核，以及对现有自动链路的兼容性
+
+### 16.1 这四类在成熟项目里到底采不采
+
+| 不采项 | 成熟项目实际做法 | 结论 |
+|---|---|---|
+| **assistant 原文** | Letta recall 全量存；mem0 `infer=False` 逐条存、`infer=True` 也从 assistant 消息抽（`prompts.py` 有专门 assistant 版）；Graphiti `EpisodeType.message` 按 `speaker: message` 入；LangMem 把 assistant 回复一起喂给抽取器 | **被采**：多数项目保留（原文或抽取素材） |
+| **全量消息（每请求）** | Claude Code 由**宿主**写 `transcript_path`，hook 只拿路径；Letta / OpenHands 由框架持久化整条会话 | **被采，但主体是宿主/框架，不是记忆插件** |
+| **`shell.env` 环境变量值** | 没有任何项目存 env 值；OpenHands 的 `CmdOutputMetadata` 只存 `username` / `hostname` / `working_dir` / `py_interpreter_path` | **没人采**，我们的做法与业界一致且更严 |
+| **token 流 / 二进制 / 完整回放** | token 只存用量（OTel `gen_ai.usage.*`、LangSmith metrics），不存流；cognee 对 PDF/图片是**抽文本**而非存二进制；Claude Code / Letta / OpenHands 的回放能力来自宿主事件流 | **流不采、回放由宿主承担** |
+
+关键区别：成熟项目里"assistant 原文 + 全量消息 + 回放"三件事是**宿主/harness 的职责**，记忆层通常只存引用或摘要。zmem 现在既是记忆层又贴着宿主，所以正确的做法不是"我们全存"，而是**存引用**：
+
+- `runs` 增加 `transcript_ref`（宿主会话存储的路径或 id，如 OpenCode 的会话记录），retro 生成时按需读取；
+- assistant 原文**不进** `source_events`，只保留摘要（§14.4 G2），需要原文时用 `transcript_ref` 回溯；
+- 好处：体积不变、隐私面不扩大、仍能回答"当时模型怎么说的"。
+
+### 16.2 对现有自动采集的影响
+
+| 现有能力 | 位置 | 重构后 | 风险与对策 |
+|---|---|---|---|
+| 提示词自动采集 | `chat.message` / `session.prompt` → `POST /v1/events` | **保留**，同一端点，补 `prompt_id`/`occurred_at` | 与工具事件共用插件队列 → 给提示词**高优先队列**，工具事件溢出时先丢工具 |
+| 失败自动上报 | `tool.execute.after` 失败 → `/v1/tool-errors` | 改为先写 `source_events(type=tool)`；`/v1/tool-errors` 保留为兼容端点 | 旧插件仍打老端点，daemon 内部转成事件 |
+| 守护进程自动拉起 | `hook-core.ts` `trySpawnDaemon` | **不变** | 采集失败仍 fail-open |
+| 上下文自动注入 | `transform` / `session.context` | **路径不变**，但 `context` 接口将支持 `episodes` | **注入必须硬编码 `episodes=false`**，否则每次注入都带过程摘要、吃掉 token 预算 |
+
+### 16.3 对现有自动检索的影响
+
+| 现有行为 | 重构后 | 说明 |
+|---|---|---|
+| `search` / `context` 默认排序 | **不变** | `decay.go` 公式与边界不动；facts lane 的 BM25/实体/RRF 不动 |
+| 注入的一次性与去重标记 | **不变** | 判定基于消息里的 marker，与采集结构无关 |
+| 检索面 | 新增**可选**过程 lane | 只有 `--episodes` 或意图命中才开启；默认关闭 |
+| 旧数据的 `occurred_at` | 仍为 NULL | 查询用 `COALESCE(occurred_at, recorded_at)`；decay 仍以 `last_accessed` 为主 |
+
+### 16.4 三条回归保护（写进验收）
+
+1. **注入不带过程**：`context` 注入路径断言 `episodes=false`，加一条测试防止被改回 true。
+2. **提示词不被工具事件挤掉**：队列分级 + 溢出只丢工具事件；`dropped` 指标按类型分开计数。
+3. **旧插件可用**：缺少 `occurred_at` / 新 `type` 时，daemon 按 `recorded_at` 兜底并 200；`capabilities` 只用于决定是否下发新能力，不作为硬门槛。
