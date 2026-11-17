@@ -111,6 +111,29 @@ source_events  metadata  只有 source/session_id/message_id/agent/project/extra
 
 **明确不抄**：Claude Code 的 30+ 事件（zmem 是记忆库，不是 hook 总线，只挑 6 个点）；OpenHands 的全量事件流 + 沙箱回放（那是执行环境，不是记忆）；`transcript_path` 式的全量原文归档（zmem 已有 `source_events`，再加就是重复）。
 
+### 3.2 本地仓库里读到的实现（可核验，文件行号为本地克隆）
+
+`D:\memory-stack` 下五个项目的实际做法：
+
+| 项目 | 采集入口（代码） | 必填/关键字段 | 原文策略 | 丢弃规则 |
+|---|---|---|---|---|
+| **mem0** | `mem0/memory/main.py` `add(..., infer: bool = True)`（L760，异步版 L2457） | `messages[{role, content}]` + `user_id/agent_id/run_id` + `metadata` | `infer=True` 只存抽取结果；`infer=False` 走 L882 分支逐条原文入库 | raw 模式丢 system 消息；多模态 400；`includes/excludes` 控制抽取范围 |
+| **graphiti** | `graphiti_core/graphiti.py` `add_episode(name, episode_body, source_description, reference_time, source=EpisodeType.message, ...)` | 五件套：`name` / `episode_body` / `source_description` / `reference_time` / `source`；另有 `entity_types`、`excluded_entity_types` | `store_raw_episode_content: bool = True`（L218），为 False 时 L1034 把 `ep.content` 清空 | 事实变更用 invalidate 而非 delete；`excluded_entity_types` 排除不建模的类型 |
+| **cognee** | `cognee/api/v1/add/add.py` `add(data: BinaryIO \| list[BinaryIO] \| str \| list[str] \| DataItem \| ...)`（L40） | `data` + dataset/所有权；文档级 metadata | 全留：chunk 化 + 关系库 provenance | 按内容哈希去重；只处理新增/变更文件 |
+| **letta（letta-code）** | `hooks/memory_logger.py`：`fetch_all_memory_blocks()`（L114）拉 `/v1/agents/{id}/core-memory/blocks`，`create_unified_diff()` 生成补丁 | block 名 + 前后内容 + 时间戳，落 `.letta/memory_logs/<block>.json` 与 `.jsonl` | **只存变化（unified diff），不存快照历史** | 内容没变则不写 |
+| **supermemory** | `apps/mcp`：`add-memory` / `get-document` / `get-profile` / `forget-memory` / `fetch-graph-data` | `containerTags`（namespace + 权限）、`isInference` | 引擎托管：`DEFAULT_API_URL = https://api.supermemory.ai`（`server.ts` L23），本地只有契约 | 由 API schema 决定，本地不可见 |
+
+两点必须说明的前提：
+
+- **letta 服务端本地克隆不完整**（`D:\memory-stack\letta` 只有 12 个文件），recall/archival 的行为按官方文档描述，代码证据来自同一生态的 `letta-code`。
+- **supermemory 核心闭源**，公开仓库是 app + MCP 层，采集策略只能从工具入参契约反推。
+
+三条可以直接落到 zmem 的做法：
+
+1. **变化要存 diff，不只存状态**（letta-code 的 `memory_logs/*.jsonl`）。zmem 的 `memory_events` 已记录 `superseded/updated/deleted`，但只有类型没有内容差；补 `old_text/new_text` 的 unified diff（截断）后，`reextract` 与审计才算完整。
+2. **原文开关必须是显式配置**（graphiti 的 `store_raw_episode_content`）。zmem 落成 `ZMEM_KEEP_RAW=on|off`，默认 on + 30 天 TTL。
+3. **采集 API 强制五件套**（graphiti 的 `add_episode` 签名）：`source`（哪个 hook）+ `reference_time`（发生时间）+ `source_description` + 主体 + 作用域。zmem 现在只有 `recorded_at` 与自由 `metadata`，这正是 `occurred_at` 全为 NULL 的根因。
+
 ## 4. 设计：四层采集模型
 
 ```
