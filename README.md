@@ -43,6 +43,18 @@ Decay is a query-time score, not a write. Regenerate the picture with
 `bun scripts/lifecycle-diagram.mjs` — same deterministic, self-checked generator
 as the architecture diagram.
 
+### Decay curve
+
+![zmem 遗忘曲线](docs/zmem-decay-curve.svg)
+
+`internal/retrieval/decay.go` multiplies the fused score by
+`0.3 + 1.2·e^(−days/30)`, clamped to `[0.3, 1.5]`: a just-recorded atom is
+boosted by 50%, a stale one bottoms out at 0.3 and never reaches zero. The day
+count runs from `last_accessed`, falling back to `recorded_at` once a read has
+been counted, so every retrieval restarts the clock — that is what the dashed
+green cycles show. Nothing is written: the multiplier exists only in the
+response. Regenerate with `bun scripts/forgetting-curve.mjs`.
+
 ## Inspector
 
 `zmem ui` serves a read-only inspector on `127.0.0.1:7718` by default. It proxies
