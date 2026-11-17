@@ -4,6 +4,8 @@ import {
   CONTEXT_MARKER,
   CONTEXT_BUDGET_MS,
   MAX_TOOL_ERROR_CHARS,
+  MAX_PENDING_TOOL_STARTS,
+  MAX_TOOL_SUMMARY_CHARS,
   captureKey,
   createTaskTracker,
   defaultSpawn,
@@ -18,6 +20,8 @@ import {
   type HookCore,
   type HookDeps,
   type ToolErrorCaptureInput,
+  type ToolResultInput,
+  type ToolStartInput,
 } from "./hook-util";
 import type { ToolErrorInput } from "./runtime";
 
@@ -28,6 +32,15 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
   const home = deps.home ?? (() => memoryHome());
 
   let spawnAttempted = false;
+  const now = deps.now ?? Date.now;
+  // callID -> start time, so a result can carry its duration.
+  const toolStarts = new Map<string, { tool: string; startedAt: number }>();
+
+  function toolStartKey(input: ToolStartInput): string {
+    const callID = input.callID?.trim();
+    if (callID) return `${input.sessionID ?? ""}:${callID}`;
+    return `${input.sessionID ?? ""}:${input.tool ?? ""}`;
+  }
   const captures = new Set<string>();
   const toolErrors = new Set<string>();
   const injected = new Set<string>();
@@ -98,6 +111,64 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
   }
 
   return {
+    noteToolStart(input: ToolStartInput): void {
+      try {
+        const key = toolStartKey(input);
+        if (toolStarts.has(key)) return;
+        if (toolStarts.size >= MAX_PENDING_TOOL_STARTS) {
+          const oldest = toolStarts.keys().next();
+          if (!oldest.done) toolStarts.delete(oldest.value);
+        }
+        toolStarts.set(key, { tool: input.tool ?? "", startedAt: now() });
+      } catch {
+        return;
+      }
+    },
+
+    reportToolResult(input: ToolResultInput): void {
+      try {
+        const key = toolStartKey(input);
+        const started = toolStarts.get(key);
+        if (started) toolStarts.delete(key);
+        const durationMs = started ? Math.max(0, now() - started.startedAt) : 0;
+        const tool = (input.tool ?? started?.tool ?? "tool").trim() || "tool";
+        const rawSummary = (input.summary ?? "").trim();
+        const summary = (rawSummary || `${tool}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
+
+        const metadata: Record<string, string> = {
+          source: "opencode",
+          hook: "tool.execute.after",
+          tool,
+          status: "ok",
+          duration_ms: String(durationMs),
+        };
+        if (input.sessionID) metadata.session_id = input.sessionID;
+        if (input.callID) metadata.call_id = input.callID;
+        if (typeof input.exitCode === "number") metadata.exit_code = String(input.exitCode);
+        if (typeof input.outputBytes === "number") {
+          metadata.output_bytes = String(input.outputBytes);
+        }
+
+        const task = (async () => {
+          try {
+            await client.event({
+              content: summary,
+              type: "tool",
+              metadata,
+              extract: false,
+            });
+            hookTrace({ kind: "tool-result", tool, duration_ms: durationMs });
+          } catch (error) {
+            noteFailure(error);
+            hookTrace({ kind: "tool-result", tool, error: errorCode(error) });
+          }
+        })();
+        tracker.track(task);
+      } catch {
+        return;
+      }
+    },
+
     capture(input: CaptureInput): void {
       try {
         const text = input.text.trim();

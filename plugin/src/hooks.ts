@@ -32,6 +32,7 @@ export type MemoryHooks = {
   "experimental.session.compacting": NonNullable<
     Hooks["experimental.session.compacting"]
   >;
+  "tool.execute.before": NonNullable<Hooks["tool.execute.before"]>;
   "tool.execute.after": NonNullable<Hooks["tool.execute.after"]>;
   flush(): Promise<void>;
 };
@@ -162,6 +163,18 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
       }
     },
 
+    "tool.execute.before": async (input) => {
+      try {
+        core.noteToolStart({
+          sessionID: input.sessionID,
+          callID: input.callID,
+          tool: input.tool,
+        });
+      } catch {
+        return;
+      }
+    },
+
     "tool.execute.after": async (input, output) => {
       try {
         const fromMetadata = metadataError(output?.metadata)?.slice(
@@ -172,7 +185,16 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
         const fromOutput = rawOutput
           ? outputErrorMarker(rawOutput, input.tool)
           : undefined;
-        if (!fromMetadata && !fromOutput) return;
+        if (!fromMetadata && !fromOutput) {
+          core.reportToolResult({
+            sessionID: input.sessionID,
+            callID: input.callID,
+            tool: input.tool,
+            summary: typeof output?.title === "string" ? output.title : undefined,
+            outputBytes: typeof output?.output === "string" ? output.output.length : 0,
+          });
+          return;
+        }
 
         // Store the failure signal, not the whole tool output. A real error can
         // still carry a long stack trace, so keep the daemon's hard cap as a

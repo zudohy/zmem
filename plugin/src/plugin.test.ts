@@ -865,6 +865,7 @@ describe("V2 server plugin", () => {
       "session.context",
       "session.prompt",
       "tool.execute.after",
+      "tool.execute.before",
     ]);
   });
 
@@ -905,6 +906,7 @@ describe("V2 server plugin", () => {
       "session.context",
       "session.prompt",
       "tool.execute.after",
+      "tool.execute.before",
     ]);
   });
 

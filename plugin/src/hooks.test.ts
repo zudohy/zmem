@@ -514,6 +514,36 @@ function v2Context(sessionID = "ses_v2", system: unknown[] = [{ type: "text", te
 }
 
 describe("V2 runtime hooks", () => {
+  test("reports a successful tool call with its paired duration", async () => {
+    const { context, callbacks } = fakeV2();
+    const { client, calls } = fakeClient();
+    const tracker = createTaskTracker();
+    await registerMemoryHooksV2(context, { client, tracker, now: () => 1000 });
+
+    callbacks.get("tool.execute.before")!({
+      sessionID: "s1",
+      id: "call_1",
+      tool: "bash",
+    });
+    callbacks.get("tool.execute.after")!({
+      sessionID: "s1",
+      id: "call_1",
+      tool: "bash",
+      title: "pnpm test",
+      output: "18 passed",
+    });
+    await tracker.flush();
+
+    const event = calls.events.find((entry) => entry.type === "tool");
+    expect(event).toBeDefined();
+    expect(event!.content).toBe("pnpm test");
+    expect(event!.metadata?.tool).toBe("bash");
+    expect(event!.metadata?.status).toBe("ok");
+    expect(event!.metadata?.call_id).toBe("call_1");
+    expect(event!.metadata?.output_bytes).toBe("9");
+    expect(Number(event!.metadata?.duration_ms)).toBeGreaterThanOrEqual(0);
+  });
+
   test("registers prompt, context, compaction, and tool execute.after", async () => {
     const { context, callbacks } = fakeV2();
     const { client } = fakeClient();
@@ -528,12 +558,14 @@ describe("V2 runtime hooks", () => {
       "session.context",
       "session.prompt",
       "tool.execute.after",
+      "tool.execute.before",
     ]);
     expect([...callbacks.keys()].sort()).toEqual([
       "session.compaction",
       "session.context",
       "session.prompt",
       "tool.execute.after",
+      "tool.execute.before",
     ]);
   });
 

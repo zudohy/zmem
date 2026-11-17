@@ -275,11 +275,35 @@ export async function registerMemoryHooksV2(
   }
 
   try {
+    await tool.hook("execute.before", (raw) => {
+      try {
+        const input = isRecord(raw) ? raw : {};
+        core.noteToolStart({
+          sessionID: stringField(input.sessionID) || undefined,
+          callID: stringField(input.id) || undefined,
+          tool: stringField(input.tool) || undefined,
+        });
+      } catch {
+        return;
+      }
+    });
+    registered.push("tool.execute.before");
+
     await tool.hook("execute.after", (raw) => {
       try {
         const input = isRecord(raw) ? raw : {};
         const payload = toolErrorPayload(input);
-        if (!payload) return;
+        if (!payload) {
+          core.reportToolResult({
+            sessionID: stringField(input.sessionID) || undefined,
+            callID: stringField(input.id) || undefined,
+            tool: stringField(input.tool) || undefined,
+            summary: stringField(input.title) || undefined,
+            outputBytes:
+              typeof input.output === "string" ? input.output.length : 0,
+          });
+          return;
+        }
         core.reportToolError({
           sessionID: stringField(input.sessionID) || undefined,
           callID: stringField(input.id) || undefined,

@@ -259,6 +259,8 @@ var CONTEXT_BUDGET_MS = 800;
 var COMPACTING_QUERY = "session state decisions learnings";
 var MAX_TOOL_ERROR_CHARS = 8000;
 var MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
+var MAX_TOOL_SUMMARY_CHARS = 512;
+var MAX_PENDING_TOOL_STARTS = 256;
 var SEEN_LIMIT = 1024;
 function createTaskTracker() {
   const pending = new Set;
@@ -472,6 +474,14 @@ function createHookCore(deps = {}) {
   const tracker = deps.tracker ?? createTaskTracker();
   const home = deps.home ?? (() => memoryHome());
   let spawnAttempted = false;
+  const now = deps.now ?? Date.now;
+  const toolStarts = new Map;
+  function toolStartKey(input) {
+    const callID = input.callID?.trim();
+    if (callID)
+      return `${input.sessionID ?? ""}:${callID}`;
+    return `${input.sessionID ?? ""}:${input.tool ?? ""}`;
+  }
   const captures = new Set;
   const toolErrors = new Set;
   const injected = new Set;
@@ -537,6 +547,66 @@ function createHookCore(deps = {}) {
     }
   }
   return {
+    noteToolStart(input) {
+      try {
+        const key = toolStartKey(input);
+        if (toolStarts.has(key))
+          return;
+        if (toolStarts.size >= MAX_PENDING_TOOL_STARTS) {
+          const oldest = toolStarts.keys().next();
+          if (!oldest.done)
+            toolStarts.delete(oldest.value);
+        }
+        toolStarts.set(key, { tool: input.tool ?? "", startedAt: now() });
+      } catch {
+        return;
+      }
+    },
+    reportToolResult(input) {
+      try {
+        const key = toolStartKey(input);
+        const started = toolStarts.get(key);
+        if (started)
+          toolStarts.delete(key);
+        const durationMs = started ? Math.max(0, now() - started.startedAt) : 0;
+        const tool = (input.tool ?? started?.tool ?? "tool").trim() || "tool";
+        const rawSummary = (input.summary ?? "").trim();
+        const summary = (rawSummary || `${tool}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
+        const metadata = {
+          source: "opencode",
+          hook: "tool.execute.after",
+          tool,
+          status: "ok",
+          duration_ms: String(durationMs)
+        };
+        if (input.sessionID)
+          metadata.session_id = input.sessionID;
+        if (input.callID)
+          metadata.call_id = input.callID;
+        if (typeof input.exitCode === "number")
+          metadata.exit_code = String(input.exitCode);
+        if (typeof input.outputBytes === "number") {
+          metadata.output_bytes = String(input.outputBytes);
+        }
+        const task = (async () => {
+          try {
+            await client.event({
+              content: summary,
+              type: "tool",
+              metadata,
+              extract: false
+            });
+            hookTrace({ kind: "tool-result", tool, duration_ms: durationMs });
+          } catch (error) {
+            noteFailure(error);
+            hookTrace({ kind: "tool-result", tool, error: errorCode(error) });
+          }
+        })();
+        tracker.track(task);
+      } catch {
+        return;
+      }
+    },
     capture(input) {
       try {
         const text = input.text.trim();
@@ -809,13 +879,32 @@ function createMemoryHooks(deps = {}) {
         return;
       }
     },
+    "tool.execute.before": async (input) => {
+      try {
+        core.noteToolStart({
+          sessionID: input.sessionID,
+          callID: input.callID,
+          tool: input.tool
+        });
+      } catch {
+        return;
+      }
+    },
     "tool.execute.after": async (input, output) => {
       try {
         const fromMetadata = metadataError(output?.metadata)?.slice(0, MAX_TOOL_ERROR_SUMMARY_CHARS);
         const rawOutput = typeof output?.output === "string" ? output.output : "";
         const fromOutput = rawOutput ? outputErrorMarker(rawOutput, input.tool) : undefined;
-        if (!fromMetadata && !fromOutput)
+        if (!fromMetadata && !fromOutput) {
+          core.reportToolResult({
+            sessionID: input.sessionID,
+            callID: input.callID,
+            tool: input.tool,
+            summary: typeof output?.title === "string" ? output.title : undefined,
+            outputBytes: typeof output?.output === "string" ? output.output.length : 0
+          });
           return;
+        }
         const content = (fromOutput ?? fromMetadata ?? "").slice(0, MAX_TOOL_ERROR_CHARS);
         if (!content.trim())
           return;
@@ -1225,12 +1314,33 @@ async function registerMemoryHooksV2(context, deps = {}) {
     return { registered, unavailable };
   }
   try {
+    await tool.hook("execute.before", (raw) => {
+      try {
+        const input = isRecord2(raw) ? raw : {};
+        core.noteToolStart({
+          sessionID: stringField(input.sessionID) || undefined,
+          callID: stringField(input.id) || undefined,
+          tool: stringField(input.tool) || undefined
+        });
+      } catch {
+        return;
+      }
+    });
+    registered.push("tool.execute.before");
     await tool.hook("execute.after", (raw) => {
       try {
         const input = isRecord2(raw) ? raw : {};
         const payload = toolErrorPayload(input);
-        if (!payload)
+        if (!payload) {
+          core.reportToolResult({
+            sessionID: stringField(input.sessionID) || undefined,
+            callID: stringField(input.id) || undefined,
+            tool: stringField(input.tool) || undefined,
+            summary: stringField(input.title) || undefined,
+            outputBytes: typeof input.output === "string" ? input.output.length : 0
+          });
           return;
+        }
         core.reportToolError({
           sessionID: stringField(input.sessionID) || undefined,
           callID: stringField(input.id) || undefined,

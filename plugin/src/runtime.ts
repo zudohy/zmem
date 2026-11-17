@@ -81,6 +81,10 @@ export interface EventInput {
   idempotency_key?: string;
   metadata?: Record<string, string>;
   extract?: boolean;
+  session_id?: string;
+  run_id?: string;
+  trust?: string;
+  occurred_at?: string;
 }
 
 export interface ContextInput {

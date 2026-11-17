@@ -13,6 +13,9 @@ export const CONTEXT_BUDGET_MS = 800;
 export const COMPACTING_QUERY = "session state decisions learnings";
 export const MAX_TOOL_ERROR_CHARS = 8_000;
 export const MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
+export const MAX_TOOL_SUMMARY_CHARS = 512;
+// Tool starts are held only long enough to pair with the matching result.
+export const MAX_PENDING_TOOL_STARTS = 256;
 
 const SEEN_LIMIT = 1_024;
 
@@ -52,8 +55,25 @@ export interface ToolErrorCaptureInput {
   error?: string;
 }
 
+export interface ToolStartInput {
+  sessionID?: string;
+  callID?: string;
+  tool?: string;
+}
+
+export interface ToolResultInput {
+  sessionID?: string;
+  callID?: string;
+  tool?: string;
+  summary?: string;
+  exitCode?: number;
+  outputBytes?: number;
+}
+
 export interface HookCore {
   capture(input: CaptureInput): void;
+  noteToolStart(input: ToolStartInput): void;
+  reportToolResult(input: ToolResultInput): void;
   injectContext(key: string, query: string): Promise<string | null>;
   compactingContext(sessionID: string): Promise<string | null>;
   reportToolError(input: ToolErrorCaptureInput): void;
