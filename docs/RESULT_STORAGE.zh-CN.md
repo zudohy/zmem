@@ -187,3 +187,64 @@ daemon handleEventCreate
 | 正文是否自动注入 context | **永不注入** | 只供人/CLI/UI 按需查看；失败原因走 failures lane，避免 `exit 0` 变成事实噪声 |
 | 状态未知时如何显示 | `unknown` + UI 中性灰 | 不把"没有退出码"包装成"成功" |
 
+
+## 14. 最终变更清单（汇总 §12/§13 与 §11 决策）
+
+### 14.1 数据结构（迁移 006，一次完成）
+
+| 编号 | 变更 | 说明 |
+|---|---|---|
+| S1 | `source_events` 增加 `body` / `body_bytes` / `body_truncated` / `body_sha256` / `body_expired` | 正文与摘要分列，各自独立 TTL 与语义 |
+| S2 | `run_steps` 增加 `exit_code` / `cwd`，并重建表把 `status` 扩为 ok/error/denied/`unknown` | SQLite 不能改 CHECK；该表是叶子表，重建不涉及外键 |
+| S3 | 历史数据不回填 `unknown` | 旧行按旧语义记录，强行改写会掩盖当时的判断 |
+| S4 | 工具事件开始写 `idempotency_key = session_id + ':' + call_id` | 列已存在，无需新列 |
+
+### 14.2 插件（plugin/src）
+
+| 编号 | 变更 | 对应问题 |
+|---|---|---|
+| P1 | 失败也走 `POST /v1/events`（带 error 标记），不再单独打 `/v1/tool-errors` | §13 P1 双入口 |
+| P2 | 同一 call 的重复上报带幂等键 | §13 P5 |
+| P3 | 状态四态派生：denied → error(标记) → error(exit≠0) → ok(exit=0) → unknown | §12-1 / §13 P3 |
+| P4 | 顺序固定为 redact → truncate → sha256(脱敏后全文) | §12-2 / §13 P2 |
+| P5 | body 首尾各半截断：成功 8 KB、失败 32 KB，附字节数与截断标记 | §2 差距 |
+| P6 | 从 `output.metadata` 提取 `exit_code` / `cwd`，缺失则留空、不猜 | §2 差距 |
+
+### 14.3 daemon（internal/daemon 与 internal/store）
+
+| 编号 | 变更 | 对应问题 |
+|---|---|---|
+| D1 | `handleEventCreate` 接受 `body`；admission 对 content 与 body 都脱敏 | §13 P2 |
+| D2 | `handleToolError` 降级为兼容端点：内部转调事件路径 | §13 P1 |
+| D3 | `recordCaptureActivity` 成功与失败都追加 step | §13 P1 |
+| D4 | 失败 atom 的 `text` 取错误正文前 600 字符，摘要放 `qualifiers.summary` | §13 P4 |
+| D5 | 新增 `GET /v1/events/{id}`：写入者或 operator 可读，其余 404 | §12-3 |
+| D6 | `PruneCapture` 清空过期 body 并置 `body_expired`；会话级 `ZMEM_BODY_SESSION_CAP`（默认 512 KB） | §12-2 / §12-4 |
+| D7 | `capture_stats` 记录 body 字节最大值与均值 | §12-5 观测闸门 |
+
+### 14.4 UI 与文档
+
+| 编号 | 变更 |
+|---|---|
+| U1 | Runs 页点 step 展开正文；unknown 中性灰、body_expired 与导入缺失分别提示 |
+| DOC1 | §5 已合并为单入口（本版已完成） |
+| DOC2 | §11 四项决策已定（本版已完成） |
+
+### 14.5 明确不做
+
+| 不做 | 原因 |
+|---|---|
+| 结果正文进 FTS | 会稀释事实召回（exit 0 反复出现） |
+| 结果正文自动注入 context | 模型会开始复述命令输出 |
+| 成功结果 atomize | 会把日志变事实，五家成熟项目均不这么做 |
+| 文件级 artifact | 8 KB 内联覆盖多数需求，文件带来路径/权限/GC/导出一致性成本 |
+
+### 14.6 验收口径（七条，可测）
+
+1. 一次失败的工具调用在 Runs 页有 step，且 `status=error`；
+2. 同一 `session:call_id` 重复上报两次，`source_events` 一条、`run_steps` 一条；
+3. 长输出截断后首尾都保留，`body_truncated=1` 且 `body_bytes` 为原始字节；
+4. 含假密钥的输出，库内 content 与 body 均无明文；
+5. `exit_code` 缺失且无错误标记时 `status=unknown`，UI 不显示成功；
+6. 时钟拨到 +8 天，成功 body 清空且 `body_expired=1`，失败 body 保留；
+7. 对 body 中任意词执行 `search` 无命中（证明未索引）。
