@@ -27,6 +27,9 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 	}
 	sessionID := strings.TrimSpace(event.SessionID)
 	if sessionID == "" {
+		sessionID = strings.TrimSpace(event.Metadata["session_id"])
+	}
+	if sessionID == "" {
 		return
 	}
 
