@@ -1,6 +1,6 @@
 # 执行结果存储设计（Result Storage）
 
-> 状态：提案 · 范围：`plugin/src`（上报）· `internal/store`（schema）· `internal/daemon`（读写）· Inspector（展示）
+> 状态：定稿 v2（已合并 §12 结构自检与 §13 链路自检） · 范围：`plugin/src`（上报）· `internal/store`（schema）· `internal/daemon`（读写）· Inspector（展示）
 > 前置：[`CAPTURE_DESIGN.zh-CN.md`](CAPTURE_DESIGN.zh-CN.md)（四层采集模型）· [`REFACTOR_PLAN.zh-CN.md`](REFACTOR_PLAN.zh-CN.md)（实施清单）
 
 ## 1. 现在的问题
@@ -101,29 +101,26 @@ ALTER TABLE source_events ADD COLUMN body_expired INTEGER NOT NULL DEFAULT 0;
 
 `run_steps` 增加 `exit_code INTEGER NULL`、`cwd TEXT NOT NULL DEFAULT ''`（迁移 006 一并加），让 Runs 页不必回查事件就能显示退出码与目录。
 
-## 5. 读写路径
-
-### 5.1 写入
+## 5. 读写路径（单入口）
 
 ```
-plugin tool.execute.after
-  → 组装 body（首尾截断、算 sha256、记录原始字节）
-  → POST /v1/events { type:"tool", content: 摘要, body, metadata }
+tool.execute.after
+  → redact（插件）
+  → content = 摘要（tool(args): title）
+  → body = 首尾截断（成功 8 KB / 失败 32 KB）
+  → status：宿主拒绝 → denied；metadata.error → error；exit_code≠0 → error；exit_code=0 → ok；否则 unknown
+  → POST /v1/events（idempotency_key = session_id + ":" + call_id）
 daemon handleEventCreate
-  → admission 脱敏 content **和 body**（两遍）
-  → 写 source_events（含 body 列）
-  → recordCaptureActivity：step 摘要 + status/exit_code/cwd
-  → 失败时：仍然走 /v1/tool-errors 的聚合路径（atom 文本取摘要，不取 body）
+  → admission 再脱敏 content 与 body（兜底）
+  → 写 source_events（content + body 列）
+  → recordCaptureActivity：建/找 run，追加 step（成功与失败都建）
+  → 失败时旁路聚合 tool_error note atom（text = 错误正文前 600 字符）
 ```
 
-关键点：`body` 必须经过与 `content` 相同的脱敏管线；`metadata` 已有逐值脱敏，`body` 也走一遍。
-
-### 5.2 读取
-
-- **新增端点** `GET /v1/events/{id}`：返回事件（含 `body`、`body_truncated`、`body_bytes`），按 namespace 裁剪；未知 id → 404。
-- **Runs 页**：点击某个 step → 用 `event_id` 拉详情 → 在右侧 `<pre>` 展开正文；`body_truncated=1` 时顶部显示"已截断，原始 N 字节"。
-- **CLI**：`zmem event show <id> [--body]`（默认不打印正文，`--body` 才输出，避免污染 JSON 管道）。
-- 检索：`body` **不建 FTS**；`search` 永远搜不到结果正文。这与现状一致，只是多了查看入口。
+- **兼容**：`/v1/tool-errors` 保留，内部转调事件路径，不再独立写一套。
+- **幂等**：同一 `session:call_id` 重复上报返回已有事件（created=false），不重复建 step。
+- **读取**：`GET /v1/events/{id}`（写入者或 operator 可读，其余 404）；`zmem event show <id> --body`；Runs 页点 step 展开正文。
+- **检索边界**：body 永不建 FTS、永不注入 context；失败原因靠 failures lane，注入的是错误正文片段。
 
 ## 6. 保留、体积与清理
 
@@ -180,64 +177,13 @@ daemon handleEventCreate
 3. **为什么成功也只留 7 天正文**：复用高峰在"当天到一周内"；超过一周的需求由摘要 + vcs_ref + 失败 atom 覆盖，避免库随历史线性增长。
 4. **为什么状态由 exit_code 派生**：`status` 是插件对"是否成功"的解释，`exit_code` 是事实。事实优先，解释可重建。
 
-## 11. 开放问题（实施前需确认）
+## 11. 决策（原开放问题已定）
 
-1. 成功正文默认 **8 KB** 是否够用？备选 16 KB（体积翻倍，稳态 +1 MB）。
-2. 失败正文是否统一 32 KB，还是按工具类型（bash 32 KB、read 8 KB）区分？
-3. `.mem` 导出是否默认带 `body`（当前设计：带，可关）？
+| 问题 | 决定 | 理由 |
+|---|---|---|
+| 成功正文上限 | **8 KB**，可由 `ZMEM_BODY_SUCCESS_KB` 调整 | 实测均值约 2 KB；先用 `body_bytes` 观测一周再决定是否上调 |
+| 失败正文上限 | **统一 32 KB**，不按工具区分 | 分档需要维护"工具→上限"映射且无数据依据；真正影响信息量的是首尾截断 |
+| `.mem` 是否包含正文 | **默认不包含**（`ZMEM_EXPORT_BODIES=off`） | 归档用于记忆迁移；正文是 7/30 天的短周期数据，且可能残留敏感内容，不应跨机复制 |
+| 正文是否自动注入 context | **永不注入** | 只供人/CLI/UI 按需查看；失败原因走 failures lane，避免 `exit 0` 变成事实噪声 |
+| 状态未知时如何显示 | `unknown` + UI 中性灰 | 不把"没有退出码"包装成"成功" |
 
-## 12. 对照成熟项目的自检（6 处修正）
-
-| # | 问题 | 为什么会错 | 修正 |
-|---|---|---|---|
-| 1 | `status` 仍会默认 `ok` | 宿主 `output.metadata` 没有保证的 `exitCode`，设计却宣称由它派生；缺字段回退 `ok` 等于把猜测包装成事实 | `run_steps.status` 增加 `unknown`；优先级：错误标记 → exit_code 非 0 → exit_code=0 → unknown；UI 对 unknown 显示中性灰 |
-| 2 | TTL 清理复用 `body_truncated` | 清空正文是过期，不是被截断；同一标志会让消费方无法区分 | 新增 `body_expired`；与 `artifact_expired` 统一语义 |
-| 3 | `GET /v1/events/{id}` 只做 namespace 校验 | `source_events` 没有 visibility，同 namespace 的 subagent 可读 operator 的 shell 输出 | 按 `agent_id` 裁剪：写入者本人或 operator 可读，其余 404 |
-| 4 | 体积模型偏乐观 | 按均值 2 KB 估算，但 `read` 单条就可能 8 KB | 补最坏界（8 KB × 40 = 320 KB/会话，7 天稳态最坏约 11 MB）；增加 `ZMEM_BODY_SESSION_CAP`（默认 512 KB） |
-| 5 | 未声明 WAL 写放大 | 正文与 FTS、atoms 同库，每会话 40 条 8 KB 会推高 WAL 轮转与 VACUUM 成本 | 先内联；`capture_stats` 记录 body 最大/均值，连续一周均值 > 4 KB 或撞上限比例 > 30% 时切换为「≤2 KB 内联、更大落 artifacts」 |
-| 6 | 导出不含正文后 UI 展开为空 | `.mem` 默认不带 body，导入后 step 仍指向事件，展开是空串 | 导入时标记缺失，Runs 展开显示「正文未包含在归档中」 |
-
-### 12.1 与成熟项目再对照
-
-- **OpenHands**：observation 的 content 就是结果本身，没有摘要层；我们用 content=摘要 + body=正文。好处是过程摘要稳定，代价是两处真相，因此要求 body 只写不改、content 由插件生成而非从 body 推导。
-- **Letta**：不截断，靠上下文窗口；我们截断，但补首尾各半与显式字节数，损失可解释。
-- **Graphiti**：原文与派生分离且可关；对应 `ZMEM_BODY_ON=on|off`，关闭时退回今天的摘要模式。
-- **mem0 / LangMem**：结果不进事实层与我们一致；它们把成功经验抽成 episodic 记忆，我们由 retro 承担（只取 step 摘要，需引用 event_id 以便回溯）。
-
-### 12.2 修正后的落地顺序
-
-1. 迁移 006：body 五列 + `run_steps.exit_code/cwd` + status 增加 unknown
-2. 插件：首尾截断、sha256、exit_code/cwd、四态派生、`ZMEM_BODY_ON`
-3. daemon：写入路径 + `GET /v1/events/{id}`（按 agent 裁剪）
-4. prune：清空 body 置 `body_expired`；会话级 `ZMEM_BODY_SESSION_CAP`
-5. UI：Runs 展开 + unknown/过期/缺失三态提示
-
-## 13. 处理链路自检（从 hook 到展示）
-
-上一节校验的是存储结构；这一节只看“一个工具结果从产生到被看到”的流程，对照 OpenHands 的单一 observation 流与 Letta 的 message 流。
-
-| # | 链路问题 | 后果 | 修正 |
-|---|---|---|---|
-| P1 | **成功与失败是两条入口**：成功走 `POST /v1/events`（会建 run/step），失败走 `POST /v1/tool-errors`（直接写事件 + atom，**不建 step**） | 失败的工具调用在 Runs 页缺失；同一类数据两套写入语义 | 合并为单入口：失败也先走 `/v1/events`（`type=tool`，带 error 标记），由同一 `recordCaptureActivity` 建 step，再旁路聚合成 atom。`/v1/tool-errors` 保留为兼容端点，内部转调事件路径 |
-| P2 | **截断发生在脱敏之前**：插件先截断、daemon 后脱敏 | 被切断的密钥可能跨过截断边界，正则匹配不到；sha256 的含义也不明确 | 顺序固定为 **redact → truncate → sha256(脱敏后全文)**；daemon 再次脱敏作为兜底 |
-| P3 | **status 只看 exit_code 与错误标记**，漏掉宿主拒绝与 `metadata.error` | 权限拒绝被记成 ok；某些工具用 error 字符串而非退出码 | 派生顺序扩为：宿主拒绝（permission denied）→ denied；`metadata.error` 非空 → error；exit_code≠0 → error；exit_code=0 → ok；否则 unknown |
-| P4 | **失败 atom 的文本只有摘要**，failures lane 注入时拿不到错误细节 | “上次这个错误怎么修的”只能看到 `exit 1`，看不到原因；与 OpenHands 把 observation 正文喂回模型相反 | 失败 atom 的 `text` 取 **错误正文前 600 字符**（仍聚合、仍不索引），摘要放 `qualifiers.summary` |
-| P5 | **工具事件没有幂等键** | 队列重试或补发会重复入库，body 重复占用空间 | 工具事件的 `idempotency_key` 用 `session_id + call_id`；同一 call 的重复上报返回已有事件（created=false） |
-| P6 | **“复用”没有落点**：body 除 UI/CLI 之外没人读 | 设计声称“回答上次输出是什么”，但 agent 自动链路永远看不到，等于给人看的归档 | 明确边界：结果正文仅供**按需查看**（人/CLI/UI），不做自动注入；若未来要自动复用，走 failures lane（失败）与显式 `event get`，不引入结果索引 |
-
-### 13.1 合并后的处理链路
-
-```
-tool.execute.after
-  → redact（插件）
-  → 组装 content=摘要 / body=首尾截断(redact 后)
-  → 派生 status（denied / error / ok / unknown）
-  → POST /v1/events（idempotency_key = session:call_id）
-daemon handleEventCreate
-  → admission 再脱敏 content 与 body
-  → 写 source_events（含 body 列）
-  → recordCaptureActivity：建/找 run，追加 step（status/exit_code/cwd）
-  → 若为失败：聚合成 tool_error note atom（text=错误正文前 600 字符）
-```
-
-这条链路保证三件事：失败与成功都产生 step；脱敏永远先于截断；重复上报不会重复占用。
