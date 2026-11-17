@@ -143,7 +143,7 @@ daemon handleEventCreate
 
 ## 7. 安全
 
-- - `body` 与 `content` 走同一套脱敏（插件一次、daemon admission 一次），避免摘要干净、正文带密钥。这是**已知模式匹配的 best-effort**（Bearer/token/私钥/云 AK 等），不等于形式化保证；验收口径按此收窄。
+- `body` 与 `content` 走同一套脱敏（插件一次、daemon admission 一次），避免摘要干净、正文带密钥。这是**已知模式匹配的 best-effort**（Bearer/token/私钥/云 AK 等），不等于形式化保证；验收口径按此收窄。
 - `GET /v1/events/{id}` 必须做 namespace 校验；跨 namespace 一律 404（与 runs 端点一致）。
 - `.mem` 导出默认包含 `body`（容量小、审计需要），提供 `ZMEM_EXPORT_BODIES=off` 关闭。
 - 二进制/图片不处理：`body` 只接受文本，超出上限按文本截断。
