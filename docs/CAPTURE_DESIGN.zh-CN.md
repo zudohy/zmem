@@ -272,3 +272,58 @@ external (0) < tool (1) < derived (2) < user (3)
 1. `ZMEM_TOOL_ATOMS` 默认是否 off？我主张 off（过程不是事实），但如果希望"失败也能被普通 search 搜到"，就得 on。
 2. retro 由本地 `internal/llm` 生成还是复用宿主模型？前者离线可测，后者质量更好但需要新的宿主能力。
 3. `ZMEM_RUN_IDLE` 默认 30 分钟是否合适？（长任务会被误判为 `timeout`，但 timeout 不生成 retro，代价可控。）
+
+## 14. 与成熟项目的差距登记（v2 自评，未修完）
+
+这一节不是计划外延，而是"v2 还不够完整"的清单。每条都标注 maturity 对照、v2 现状、缺口等级。
+
+### 14.1 采集维度缺口（影响正确性）
+
+| # | 缺口 | 成熟项目怎么做 | v2 现状 | 等级 |
+|---|---|---|---|---|
+| G1 | **工具参数完全不存** | OpenHands `CmdOutputObservation.command` 存完整命令；OTel `gen_ai.tool.call.arguments` 标 Opt-In（可选≠禁止） | 只存 `args_hash`，step 摘要写不出"跑了什么" | P0 |
+| G2 | **assistant 内容无档** | mem0 从 assistant 消息里也抽事实（`prompts.py` L173 专有 assistant 版提示）；Letta recall 全量存 | 只有 retro，决策原话丢失 | P0 |
+| G3 | **重试/因果链缺失** | OpenHands `LoopRecoveryAction` / `LoopDetectionObservation`；Claude Code `PermissionDenied.retry` | 只有 `call_id`/`batch_id`，没有 `attempt`、`prev_step` | P0 |
+| G4 | **重复不聚合** | mem0 ADD-only + 时间共存；cognee `memify` 合并/衰减节点 | 只按 TTL prune，同一失败每周出现就是每周一条 | P0 |
+| G5 | **子代理无嵌套 run** | Claude Code `SubagentStart/Stop` + `agent_id`/`agent_type` | 只有 `parent_event_id`，没有 `parent_run_id` | P1 |
+| G6 | **会话来源未记录** | Claude Code `SessionStart.source` = startup/resume/clear/compact/fork | 只有 `session_id`，resume 与新建无法区分 | P1 |
+| G7 | **文件读取未采** | OpenHands `FileReadAction` / `FileReadObservation` | 只有 `file_change`（写），"读了哪些文件"缺失 | P1 |
+| G8 | **成本/token 未采** | OTel usage attributes；LangSmith run metrics | 只记 `model`，无法回答"哪个模型更省" | P2 |
+
+### 14.2 治理维度缺口（影响可运营性）
+
+| # | 缺口 | v2 现状 | 等级 |
+|---|---|---|---|
+| G9 | **artifact 与导出的一致性未定义** | §10 只说 artifact 不进 `.mem`，没说导入后 `artifact_id` 怎么置 `missing` | P0 |
+| G10 | **缺采集指标** | 只有 probe 里的 `dropped`；缺 `received/accepted/rejected` 按 hook 分 | P1 |
+| G11 | **缺开关矩阵** | 8 个开关（`ZMEM_CAPTURE`/`KEEP_RAW`/`TOOL_ATOMS`/`RUN_IDLE`/`ARTIFACT_TTL`/`RAW_TTL`/`CAPTURE_ASSISTANT`/`EMBEDDINGS`）的组合行为未定义 | P1 |
+| G12 | **缺容量模型** | 有每会话预算，没有"一天 50 次会话、一年多少 GB"的估算与告警阈值 | P1 |
+| G13 | **run 的可见性未定义** | `runs`/`run_steps` 只有 `namespace_id`；`shares` 与跨 agent 读取的关系没写 | P1 |
+| G14 | **external 内容的硬边界** | §7 只限制不能写 `visibility=global`；未规定"external 永不进 facts" | P0 |
+
+### 14.3 明确的非目标（有意识不抄）
+
+| 不抄 | 代价（要写进 README） |
+|---|---|
+| 向量/embedding 检索 | 语义召回弱于 mem0/graphiti/cognee；`atom_embeddings` 表保留为未来开关 |
+| 记忆类型分类目录（mem0 `categories`、cognee `DataPoint`） | 无法按类型路由采集，只能靠 `kind` 枚举 |
+| 全量 transcript 回放（Claude Code `transcript_path`） | 不能"重放一次会话"，只能按事件重建摘要 |
+
+### 14.4 v3 变更清单（落地顺序）
+
+| 优先级 | 变更 | 改动位置 |
+|---|---|---|
+| P0-1 | 工具参数存"脱敏 + 截断 512 字符"摘要，`args_hash` 仅用于去重 | §4.1 `tool` 行、§5 |
+| P0-2 | 新增 `assistant` 摘要事件档（`ZMEM_CAPTURE_ASSISTANT=summary\|off`，默认 `summary`），`trust=derived` | §4.1、§5 |
+| P0-3 | `run_steps` 增 `attempt`、`prev_step_id`，同 `args_hash` 连续失败只升 `attempt` | §4.3、§9 failures lane |
+| P0-4 | 失败聚合：同 `namespace + tool + normalized_error` 归并为一条 atom，带 `occurrence_count` / `last_seen_at` | §4.2、§9 |
+| P0-5 | 导出规则表：artifact 不导出，导入后 `artifact_expired=1` 且 `artifact_missing` | §10 |
+| P0-6 | external 内容硬边界：只进 `source_events` + episode，**永不**进 `memory_atoms` | §7 |
+| P1-1 | `runs` 增 `parent_run_id`、`session_source`（startup/resume/compact/fork） | §4.3、§6 |
+| P1-2 | 采集指标表 `capture_stats`（按 hook 记 received/accepted/rejected/dropped/avg_bytes） | §10 |
+| P1-3 | 开关矩阵文档化（默认值 × 组合行为） | 新增 §10.1 |
+| P1-4 | 容量模型：`每会话事件数 × 平均大小 × 会话/天` 的估算表 + 告警阈值 | 新增 §8.1 |
+| P2-1 | `usage` 元数据（若宿主提供 token 数） | §4.1 |
+| P2-2 | 文件读取事件（`metadata.paths_read`，不新增 type） | §4.1 |
+
+**结论**：v2 是"可实现且自洽"的骨架，但按 maturity 对照还差 6 个 P0 项；其中 G1/G2/G3/G4 不修，产物会退化成"有轨迹、无细节、易膨胀"的日志库，与五家成熟项目的差距不会被 TTL 或检索补回来。
