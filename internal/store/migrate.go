@@ -16,7 +16,7 @@ import (
 // SchemaVersion is the newest schema version this binary can apply. It is the
 // value written to PRAGMA user_version and the lower bound used by the
 // newer-than-binary refusal.
-const SchemaVersion = 3
+const SchemaVersion = 5
 
 // migration is one embedded SQL script and the version it installs.
 type migration struct {
@@ -30,6 +30,8 @@ var migrations = []migration{
 	{version: 1, file: "migrations/001_init.sql"},
 	{version: 2, file: "migrations/002_capture.sql"},
 	{version: 3, file: "migrations/003_capture_ops.sql"},
+	{version: 4, file: "migrations/004_run_status_fix.sql"},
+	{version: 5, file: "migrations/005_next_prompt_done.sql"},
 }
 
 //go:embed migrations/*.sql

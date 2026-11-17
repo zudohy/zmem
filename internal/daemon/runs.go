@@ -47,7 +47,9 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 
 	if event.Type == domain.SourceMessage {
 		if hasOpen {
-			_, _ = s.store.CloseRun(ctx, open.ID, domain.RunAbandoned, domain.ClosedByNextPrompt, event.RecordedAt, "")
+			// A newer prompt closes the previous run at a normal turn boundary, so
+			// the run is done. Abandoned is reserved for idle timeouts.
+			_, _ = s.store.CloseRun(ctx, open.ID, domain.RunDone, domain.ClosedByNextPrompt, event.RecordedAt, "")
 		}
 		created, createErr := s.store.CreateRun(ctx, domain.Run{
 			ID:          newRunID(),
