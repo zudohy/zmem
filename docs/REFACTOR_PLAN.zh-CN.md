@@ -30,7 +30,7 @@
 - [ ] **改** `atoms.go` —— 增 `occurrence_count` / `last_seen_at` 的聚合入口（同错误合并）
 - [ ] **改** `commit.go` —— 聚合提交 + retro 提交；保留现有 dedup/supersede 语义
 - [ ] **改** `fts.go` —— 明确只索引 `memory_atoms`；`run_steps` 的独立 FTS 表**默认不建**（开关控制）
-- [ ] **改** `prune.go` —— 分层 TTL：`message` 30d / `tool` 90d（失败 30d）/ `run_steps` 90d / `artifacts` 90d / atom 永久
+- [ ] **改** `prune.go` —— 分层 TTL：`message` 30d / `tool` 90d（失败 30d）/ `run_steps` 90d / `artifacts` 30d（配 `artifact_expired`）/ atom 永久
 - [ ] **改** `write.go` —— 单写队列支持批量事务（事件批量落库，减少 WAL 轮转）
 - [ ] **改** `backup.go` —— 备份排除 `~/.zmem/artifacts/`，只在 manifest 记录数量
 - [ ] **改** `maintenance.go` —— VACUUM 后重算 `capture_stats`
@@ -44,7 +44,7 @@
 ## 3. 写入管线（`internal/pipeline`）
 
 - [ ] **改** `admission.go` —— 事件准入（大小/幂等/会话预算）；`type=tool` **不进入** atomizer
-- [ ] **改** `atomizer.go` —— 只处理 `message`；新增可选的 assistant 摘要档
+- [ ] **改** `atomizer.go` —— 只处理 `message`；assistant 原文不入库（只经 `transcript_ref` 供 retro 读取）
 - [ ] **改** `validate.go` —— provenance / external / trust 传播三条硬校验
 - [ ] **改** `commit.go` —— 聚合（`occurrence_count`）与 retro 的提交路径
 - [ ] **改** `redact.go` —— 规则集外置（内置正则 + 变体）；供插件与 daemon 共用同一份语义
@@ -53,9 +53,9 @@
 
 - [ ] **改** `server.go` —— 新增 `GET /v1/runs`、`GET /v1/runs/{id}`、`GET /v1/artifacts/{id}`（按 id 直取）；`POST /v1/events` 接受 `type`
 - [ ] **改** `handlers.go` —— 路由与 JSON 视图（run/step/artifact 摘要）
-- [ ] **改** `context_handlers.go` —— `handleToolError` 重写：先写 `source_events(type=tool)`，默认不 atomize（`ZMEM_TOOL_ATOMS` 控制）
+- [ ] **改** `context_handlers.go` —— `handleToolError` 重写：先写 `source_events(type=tool)`，再按 `normalized_error` 聚合成不索引的 note atom（`ZMEM_FAILURE_ATOMS`）
 - [ ] **改** `pipeline_handlers.go` —— 事件写入、run 关闭、retro 触发入口
-- [ ] **改** `auto_extract.go` / `llm_extract.go` —— `closed_by ∈ {stop, compaction}` 时才生成 retro
+- [ ] **改** `auto_extract.go` / `llm_extract.go` —— 会话级 retro（`closed_by ∈ {stop, compaction}`）；`failed` 的 run 额外生成 run 级 retro
 - [ ] **改** `writer.go` —— 批量 flush 与背压（会话预算耗尽的拒绝语义）
 - [ ] **改** `config.go` —— 8 个开关的默认值与校验
 - [ ] **改** `access.go` / `attribution.go` —— run 的归属与可见性（与 `shares` 的关系）
@@ -145,5 +145,5 @@
 | 002 迁移影响最热表 `source_events` | 只加列不重建；迁移前禁 prune；提供 `--dry-run` |
 | 上游 daemon 未升级、插件先升级 | `capabilities` 协商；旧 daemon 收到未知 `type` 返回 400，插件降级为只发 `message` |
 | 采集放大导致宿主卡顿 | 异步队列 + 会话预算 + `ZMEM_CAPTURE=off` 一键关闭 |
-| 检索被过程数据拖慢 | §15 三层隔离；`TOOL_ATOMS` 默认 off；`--episodes` 显式触发 |
+| 检索被过程数据拖慢 | §15 三层隔离；失败 atom 不索引；`--episodes` 显式触发 |
 | 回填脚本写坏数据 | 幂等（按 `content_hash`）、可重跑、独立事务 |

@@ -10,12 +10,14 @@
 |---|---|---|---|
 | 1 | 没有会话/轮次结束信号，`runs.status` 靠超时猜 | 引入 `closed_by`（`stop` / `compaction` / `next_prompt` / `timeout` / `failure`），retro 只在 run 关闭后生成 | Claude Code 有 `Stop`/`StopFailure`，OpenHands 有 `AgentFinishAction`；没有结束信号，`goal → steps → outcome` 的 outcome 永远为空 |
 | 2 | trust 四档 `user/assistant/tool/external` | 沿用库里**真实枚举** `user/tool/external/derived`，并定义污点传播 `derived = min(输入)` | 库里 CHECK 没有 `assistant`；v1 的枚举是错的；且若 retro 继承"总结"身份，会把 tool 原料洗白 |
-| 3 | artifact 7 天、run_steps 90 天 | artifact TTL **≥** step TTL（默认同为 90 天），且 `artifact_expired` 显式标记 | 90 天后 step 指向已删文件，比不存更差 |
+| 3 | artifact 7 天、run_steps 90 天 | artifact **30 天**（短于 step 的 90 天）+ `artifact_expired` 显式标记 | 90 天后 step 指向已删文件，比不存更差；artifact 只需覆盖即时排障 |
 | 4 | 插件侧同步 HTTP 上报 | 插件侧内存队列 + 批量 flush + 溢出丢最旧（计数） | 并行工具调用时同步上报会拖慢宿主，这是可用性问题不是优化 |
-| 5 | 工具事件也走 atomize（`tool_error` atom） | 工具事件**只落 `source_events` + `run_steps`**，默认不生成 atom；`ZMEM_TOOL_ATOMS=on` 才生成 | 过程不是事实；日志化 atom 会污染 FTS 与事实召回 |
+| 5 | 工具事件也走 atomize（`tool_error` atom，逐条） | 成功事件**只落 `source_events` + `run_steps`**；失败事件先落事件，再按 `normalized_error` **聚合**成一条不索引的 note atom（`ZMEM_FAILURE_ATOMS=on`，默认 on） | 过程不是事实；逐条日志化 atom 会污染 FTS 与事实召回，聚合后才可复用 |
 | 6 | episode 预算固定 `facts 50 / episode 30 / failures 20` | 动态：episode 仅在命中 run 时占用，上限 30%；其余按 token 预算让位 | 五家成熟项目没有固定配比，RRF 靠排名；硬切会挤掉事实 |
 | 7 | 谓词归并到 ≤30 作为 M4 硬指标 | 降级为 P3 可选治理；先落 `normalized_predicate` 字段，不设数量门槛 | 检索靠 BM25/实体，谓词聚合是分析需求，投入产出最差 |
 | 8 | `run_steps.seq` 单调递增 | 排序键 `(started_at, call_id)`，可选 `batch_id` | 并行工具调用会让 seq 乱序；Claude Code 用 `PostToolBatch` 解决同类问题 |
+
+**v2.1 修正（§17 的六处，正文已同步）**：assistant 摘要不落 atom（改 `transcript_ref`）、retro 改会话级、失败摘要聚合且不索引、artifact 30 天、工具参数按类型抽取、`runs.vcs_ref`。
 
 ## 1. 为什么现在不够用
 
@@ -91,7 +93,7 @@ L3 汇总层   kind=retro 的 atom（trust=derived 或 tool，见 §7）
 | type | 触发点 | content 放什么 | metadata 字段 | 默认保留 |
 |---|---|---|---|---|
 | `message` | `chat.message` / `session.prompt` | 用户原文 | `prompt_id` `session_id` `message_id` `agent` `model` `variant` `kind`（`prompt` / `command`） | 30 天 |
-| `tool` | `tool.execute.after`（成功与失败都发） | 一行摘要（`bash: pnpm test → exit 0`） | `tool` `call_id` `batch_id` `status` `exit_code` `duration_ms` `output_bytes` `title` `args_hash` `truncated` `artifact_id` `error_type` | 90 天（失败 30 天） |
+| `tool` | `tool.execute.after`（成功与失败都发） | 一行摘要（`bash: pnpm test → exit 0`） | `tool` `call_id` `batch_id` `status` `exit_code` `duration_ms` `output_bytes` `title` `args`（按工具类型抽取，见下） `args_hash` `truncated` `artifact_id` `error_type` | 90 天（失败 30 天） |
 | `file` | 工具报告写入时 | 路径 + 增删行数 | `path` `sha256` `added` `removed` `artifact_id` | 30 天 |
 | `api` | CLI / SDK 显式写入 | 调用摘要 | `endpoint` `status` | 30 天 |
 | `import` | `.mem` 导入 | 归档摘要 | `archive` `source_schema` | 永久 |
@@ -102,7 +104,7 @@ L3 汇总层   kind=retro 的 atom（trust=derived 或 tool，见 §7）
 
 ### 4.2 L1：provenance 与谓词
 
-1. **provenance 硬校验**：`pipeline.Validate` 增加"`source_event_id` 必填"，写入路径不再接受无来源的 atom；`handleToolError` 改为先写 `source_events(type=tool)` 再决定是否 atomize（默认不 atomize，见 §0-5）。
+1. **provenance 硬校验**：`pipeline.Validate` 增加"`source_event_id` 必填"，写入路径不再接受无来源的 atom；`handleToolError` 改为先写 `source_events(type=tool)`，再由失败聚合生成 `kind=note` 的 atom（见 §9）。
 2. **谓词**：自由谓词照旧可写，同时写 `normalized_predicate`；别名表 `predicate_terms` 仅供查询聚合，不设数量门槛、不阻塞上线。
 
 ### 4.3 L2：过程层
@@ -119,6 +121,8 @@ CREATE TABLE runs (
   closed_by     TEXT,                      -- stop | compaction | next_prompt | timeout | failure
   started_at    INTEGER NOT NULL,
   ended_at      INTEGER,
+  transcript_ref TEXT,                     -- 宿主会话记录引用（不复制原文）
+  vcs_ref       TEXT,                      -- git HEAD + branch，run 开始时采样
   summary_atom  TEXT REFERENCES memory_atoms(id)
 );
 
@@ -145,7 +149,7 @@ CREATE TABLE artifacts (
   path        TEXT NOT NULL,               -- ~/.zmem/artifacts/<id>.txt
   sha256      TEXT NOT NULL,
   bytes       INTEGER NOT NULL,
-  expires_at  INTEGER NOT NULL,            -- 默认与 run_steps 同 TTL（90 天）
+  expires_at  INTEGER NOT NULL,            -- 默认 30 天（短于 step 的 90 天，靠 artifact_expired 兜底）
   created_at  INTEGER NOT NULL
 );
 ```
@@ -154,7 +158,7 @@ CREATE TABLE artifacts (
 
 ### 4.4 L3：汇总层（只在 run 关闭后）
 
-`runs.closed_by` 一旦写入，触发一次 retro：目标、关键步骤、结果、一条可复用教训，落成 `kind=retro` 的 atom 并回填 `runs.summary_atom`。
+`runs.closed_by` 一旦写入：**会话级**触发一次 retro（覆盖整段会话），落成 `kind=retro` 的 atom 并回填该 run 的 `summary_atom`；`status=failed` 的 run 额外生成一条 run 级 retro（只记失败与修法）。普通 `done` run 不单独生成，避免"每个 prompt 一条 retro"把永久层撑满（见 §17）。
 
 - 边界来源：宿主 `stop`/会话结束 → `closed_by=stop`；`session.compaction` → `compaction`；同一会话出现新 prompt 且上一个 run 仍 open → `next_prompt`；超过 `ZMEM_RUN_IDLE`（默认 30 分钟）→ `timeout`；写入路径抛错 → `failure`。
 - **`timeout` 与 `next_prompt` 关闭的 run 不生成 retro**（避免用残缺轨迹编经验），只标状态。
@@ -170,7 +174,7 @@ CREATE TABLE artifacts (
 | 5 | `tool.execute.after`（失败） | 同上 + `status=error` | 加 `error_type` | 堆栈全文 → artifact |
 | 6 | `permission.ask` | 决策事件（`kind=permission`） | `permission` `decision` `permission_mode` | 被请求的参数内容 |
 | 7 | `command.execute.before` | `type=message` + `kind=command` | `command` `arguments`（截断） | 命令输出（由 4/5 覆盖） |
-| 8 | compaction / 会话结束 | 关闭 run + retro | `closed_by` | 全量回放 |
+| 8 | compaction / 会话结束 | 关闭 run + **会话级** retro | `closed_by` `transcript_ref` | 全量回放 |
 | ✗ | `experimental.chat.messages.transform` | **禁采** | — | 全量消息（每请求热路径） |
 | ✗ | `shell.env` | 只允许取 `cwd` | `cwd` | `env` 全部值 |
 
@@ -225,11 +229,11 @@ external (0) < tool (1) < derived (2) < user (3)
 | L0 `message` | 30 天 | `prune` 软删 → `purge` 硬删 |
 | L0 `tool`（成功） | 90 天 | 同上 |
 | L0 `tool`（失败） | 30 天 | 同上 |
-| artifact | **90 天（≥ step TTL）** | 删文件，置 `run_steps.artifact_expired=1` |
+| artifact | **30 天（短于 step）** | 删文件，置 `run_steps.artifact_expired=1` |
 | `run_steps` | 90 天 | 保留 run 行，删明细 |
 | L1 / L3 atom | 永久 | 只有 `status` 变化 |
 
-一致性规则（新增）：`artifact.expires_at >= run.ended_at + step TTL`，写入时校验；episode lane 组装时若 `artifact_expired=1` 就不再提示"详见输出"。
+一致性规则（新增）：artifact 允许先于 step 过期（30 < 90），但过期时必须置 `artifact_expired=1`；episode lane 组装时若该标记为 1，就不再提示"详见输出"。
 
 体积预算（验收口径）：每会话 ≤ 200 事件、原文 ≤ 5 MB、artifact ≤ 20 MB；库增长每 100 次工具调用 ≤ 2 MB（不含文件）。
 
@@ -237,7 +241,7 @@ external (0) < tool (1) < derived (2) < user (3)
 
 1. **episode lane**（新）：命中 `run_steps.summary` 或 `runs.goal` 时，按 `(started_at, call_id)` 顺序拼接该 run 的 step 摘要；只在命中时占用预算，**上限 30%**。
 2. **failures lane**（新）：从 `run_steps(status=error)` 召回，命中后优先给 `kind=fix` 的后续 step。
-3. **工具事件默认不进 FTS**：它们不是 atom，天然不进 `memory_fts`；`ZMEM_TOOL_ATOMS=on` 时才把失败摘要 atomize（此时才被索引）。
+3. **失败摘要除外，但也不进主 FTS**：成功的工具事件不是 atom，天然不进 `memory_fts`；失败聚合生成的 `kind=note` atom（`ZMEM_FAILURE_ATOMS=on`，默认 on）**标记为不索引**，只由 failures lane 按 `normalized_error` 召回。
 4. **预算动态化**：`episode` 未命中时全部让给 facts；命中时 `facts` 降至 50%，剩余给失败的 fix。
 
 ## 10. 兼容与迁移
@@ -245,15 +249,15 @@ external (0) < tool (1) < derived (2) < user (3)
 - **schema v2**：新增 3 表（`runs` / `run_steps` / `artifacts`）+ `source_events` 4 列，全部 additive；`type` 与 `trust` 枚举复用，不动核心约束；当前库 `schema version = 1`，可原地 `migrate`。
 - **backfill**：为 29 条无 provenance 的 `tool_error` atom 补 `source_events`（`content` 取 `evidence_span`，标 `backfilled=true`，且**不参与** episode lane）。
 - **能力协商**：`runtime.json` 增 `capabilities: ["events.v2"]`；旧 daemon 收到未知 `type` 或 `kind` 返回 400（便于发现版本错配），旧插件继续只发 `message` 也能工作。
-- **开关**：`ZMEM_CAPTURE=tools|full|off`（默认 `tools`）、`ZMEM_KEEP_RAW=on|off`（默认 on）、`ZMEM_TOOL_ATOMS=on|off`（默认 off）、`ZMEM_RUN_IDLE=30m`。
+- **开关**：`ZMEM_CAPTURE=tools|full|off`（默认 `tools`）、`ZMEM_KEEP_RAW=on|off`（默认 on）、`ZMEM_FAILURE_ATOMS=on|off`（默认 on，不进主 FTS）、`ZMEM_ARTIFACT_TTL=720h`（默认 30 天）、`ZMEM_RUN_IDLE=30m`。
 
 ## 11. 分阶段落地
 
 | 阶段 | 内容 | 验收（可测） |
 |---|---|---|
-| **M1** 采集骨架 | `source_events` 4 列 + `runs/run_steps` + 插件 before/after 配对 + 成功上报 + 插件侧异步队列 + 迁移 002 | 跑一轮真实会话：`runs` ≥ 1、`run_steps` ≥ 5、`occurred_at` 非空率 100%、`dropped=0`（或可解释）、`go test ./...` 通过 |
+| **M1** 采集骨架 | `source_events` 4 列 + `runs/run_steps`（含 `vcs_ref` / `transcript_ref`）+ 插件 before/after 配对 + 成功上报 + 异步队列 + 迁移 002 | 跑一轮真实会话：`runs` ≥ 1、`run_steps` ≥ 5、`occurred_at` 非空率 100%、`vcs_ref` 非空、`dropped=0`（或可解释）、`go test ./...` 通过 |
 | **M2** 安全与体积 | `artifacts` + TTL 一致性校验 + 双次脱敏 + `closed_by` 全路径 | 含假密钥的 stderr 不出现明文；artifact 过期后 `artifact_expired=1` 且检索不再提示；五种 `closed_by` 各有用例 |
-| **M3** 汇总与检索 | retro（仅关闭后）+ episode lane + failures lane + 动态预算 | 固定 fixture：给定一次失败+修复的 run，"上次这个错误怎么解决的"能在 context 中返回 fix step |
+| **M3** 汇总与检索 | 会话级 retro（+ 失败 run 的 run 级 retro）+ episode lane + failures lane + 动态预算 | 固定 fixture：一次 5 轮会话只产生 1 条 retro；给定一次失败+修复的 run，"上次这个错误怎么解决的"能在 context 中返回 fix step |
 | **M4** 治理（可选） | `normalized_predicate` + 别名表；指标面板 | 谓词聚合可查即可，**不设数量门槛** |
 
 每阶段必须满足：迁移可回滚、旧插件仍可写入、fail-open 不回归。
@@ -269,7 +273,7 @@ external (0) < tool (1) < derived (2) < user (3)
 
 ## 13. 待决策
 
-1. `ZMEM_TOOL_ATOMS` 默认是否 off？我主张 off（过程不是事实），但如果希望"失败也能被普通 search 搜到"，就得 on。
+1. 失败摘要 atom 是否默认 on？我主张 on 但不进主 FTS（只走 failures lane）——这样"上次这个错误"能查到，又不污染事实召回。
 2. retro 由本地 `internal/llm` 生成还是复用宿主模型？前者离线可测，后者质量更好但需要新的宿主能力。
 3. `ZMEM_RUN_IDLE` 默认 30 分钟是否合适？（长任务会被误判为 `timeout`，但 timeout 不生成 retro，代价可控。）
 
@@ -296,7 +300,7 @@ external (0) < tool (1) < derived (2) < user (3)
 |---|---|---|---|
 | G9 | **artifact 与导出的一致性未定义** | §10 只说 artifact 不进 `.mem`，没说导入后 `artifact_id` 怎么置 `missing` | P0 |
 | G10 | **缺采集指标** | 只有 probe 里的 `dropped`；缺 `received/accepted/rejected` 按 hook 分 | P1 |
-| G11 | **缺开关矩阵** | 8 个开关（`ZMEM_CAPTURE`/`KEEP_RAW`/`TOOL_ATOMS`/`RUN_IDLE`/`ARTIFACT_TTL`/`RAW_TTL`/`CAPTURE_ASSISTANT`/`EMBEDDINGS`）的组合行为未定义 | P1 |
+| G11 | **缺开关矩阵** | 8 个开关（`ZMEM_CAPTURE`/`KEEP_RAW`/`FAILURE_ATOMS`/`RUN_IDLE`/`ARTIFACT_TTL`/`RAW_TTL`/`EMBEDDINGS`）的组合行为未定义 | P1 |
 | G12 | **缺容量模型** | 有每会话预算，没有"一天 50 次会话、一年多少 GB"的估算与告警阈值 | P1 |
 | G13 | **run 的可见性未定义** | `runs`/`run_steps` 只有 `namespace_id`；`shares` 与跨 agent 读取的关系没写 | P1 |
 | G14 | **external 内容的硬边界** | §7 只限制不能写 `visibility=global`；未规定"external 永不进 facts" | P0 |
@@ -314,7 +318,7 @@ external (0) < tool (1) < derived (2) < user (3)
 | 优先级 | 变更 | 改动位置 |
 |---|---|---|
 | P0-1 | 工具参数存"脱敏 + 截断 512 字符"摘要，`args_hash` 仅用于去重 | §4.1 `tool` 行、§5 |
-| P0-2 | 新增 `assistant` 摘要事件档（`ZMEM_CAPTURE_ASSISTANT=summary\|off`，默认 `summary`），`trust=derived` | §4.1、§5 |
+| P0-2 | 不复制 assistant 原文：`runs.transcript_ref` 指向宿主记录，retro 生成时按需读取（替代"assistant 摘要 atom"） | §4.3、§16.1 |
 | P0-3 | `run_steps` 增 `attempt`、`prev_step_id`，同 `args_hash` 连续失败只升 `attempt` | §4.3、§9 failures lane |
 | P0-4 | 失败聚合：同 `namespace + tool + normalized_error` 归并为一条 atom，带 `occurrence_count` / `last_seen_at` | §4.2、§9 |
 | P0-5 | 导出规则表：artifact 不导出，导入后 `artifact_expired=1` 且 `artifact_missing` | §10 |
@@ -342,7 +346,7 @@ external (0) < tool (1) < derived (2) < user (3)
 
 对应的三条禁令：
 
-1. **事件永不进主索引**。`source_events` 与 `run_steps` 不建 FTS5；`ZMEM_TOOL_ATOMS=on` 是唯一的例外，且只允许失败摘要进入。
+1. **事件永不进主索引**。`source_events` 与 `run_steps` 不建 FTS5；失败聚合出的 note atom 虽然存在，也标记为不索引，只由 failures lane 召回。
 2. **过程层查询必须显式触发**。`search` 默认只查事实；`zmem search --episodes` 或命中失败词（"为什么失败/上次怎么修"）时才开过程 lane。没有这个分流，"多采"就会变成"每次搜索都扫日志"。
 3. **原文按 id 直取**。artifact 与事件只通过 `run_id` / `event_id` 主键访问，不参与任何全文检索。
 
@@ -365,7 +369,7 @@ run_steps      ≈ 40
 | `source_events` | 275 | ~100k | 0.5 KB（截断 8 KB 上限） | ~50 MB |
 | `run_steps` | 200 | ~73k（受 90 天 TTL 限制，稳态 ~18k） | 0.2 KB | ~4 MB（稳态） |
 | `memory_atoms` | 75 | ~27k | 0.6 KB | ~16 MB |
-| `artifacts` | ~40 个文件 | 稳态 ~3.6k 个（90 天） | 20 KB 均值 | ~72 MB |
+| `artifacts` | ~40 个文件 | 稳态 ~1.2k 个（30 天） | 20 KB 均值 | ~24 MB |
 
 检索侧的关键数字：**进主索引的只有 `memory_atoms`**，稳态 27k 行、16 MB，FTS5 + BM25 在这个量级是毫秒级。如果按"全记"方案把一年 100k 条事件也塞进 `memory_fts`：索引体积约 4 倍、候选集 4 倍，且大量 `exit 0 / ok` 的重复文本会让 BM25 的 IDF 失效——**这才是"检索变慢 + 结果变差"的真实机制**，与总数据量无关，与"是否进了同一张索引"有关。
 
@@ -374,10 +378,10 @@ run_steps      ≈ 40
 | 约束 | 做法 | 若不做 |
 |---|---|---|
 | C1 聚合优于堆积 | 同一 `namespace + tool + normalized_error` 归并为一条，`occurrence_count++`（G4） | 同一错误一周 20 条，互稀释 |
-| C2 有损优先 | 事件只存摘要（8 KB），全文进 artifact（90 天） | 原文膨胀 10 倍 |
+| C2 有损优先 | 事件只存摘要（8 KB），全文进 artifact（30 天） | 原文膨胀 10 倍 |
 | C3 过程不进事实 | 工具事件默认不 atomize（§0-5） | 日志污染事实召回 |
 | C4 会话有预算 | 每会话 ≤ 200 事件、≤ 5 MB；超限丢最旧并计数 | 一个死循环脚本刷爆库 |
-| C5 默认关、显式开 | `ZMEM_CAPTURE=tools`（非 full）、`TOOL_ATOMS=off`、`ASSISTANT=summary` | 默认即全量，等于没有开关 |
+| C5 默认关、显式开 | `ZMEM_CAPTURE=tools`（非 full）、`FAILURE_ATOMS=on`（不索引）、`ARTIFACT_TTL=30d` | 默认即全量，等于没有开关 |
 
 ### 15.4 回答"会不会变成日志库"
 
@@ -385,7 +389,7 @@ run_steps      ≈ 40
 
 反过来，最容易滑向日志库的三个动作是：
 
-1. 为了让"失败也能搜到"而打开 `ZMEM_TOOL_ATOMS`，且不聚合 → 主索引被日志稀释；
+1. 为了让"失败也能搜到"而把失败摘要也建进主 FTS，且不聚合 → 主索引被日志稀释；
 2. 为了"轨迹完整"而把 `run_steps.summary` 也建进 FTS → 每次 search 都扫过程层；
 3. 为了"方便"把 artifact 全文内联进事件 → 体积和时间戳一起爆。
 
