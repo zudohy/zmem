@@ -280,11 +280,14 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 	}
 
 	redacted, _ := pipeline.NewRedactor().Redact(content)
-	redacted = strings.TrimSpace(truncateRunes(redacted, domain.MaxTextLength))
+	// The event keeps a bounded full body so a failure can be re-read later; the
+	// atom keeps only the text cap its own validation enforces.
+	redacted = strings.TrimSpace(truncateRunes(redacted, maxToolErrorBodyRunes))
 	if redacted == "" {
 		writeError(w, http.StatusBadRequest, "invalid_content", "content must not be empty")
 		return
 	}
+	atomText := truncateRunes(redacted, domain.MaxTextLength)
 
 	now := s.currentTime()
 
@@ -322,15 +325,15 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 		OwnerAgent:  agent.ID,
 		Visibility:  domain.VisibilityNamespace,
 		Kind:        domain.KindNote,
-		Text:        redacted,
+		Text:        atomText,
 		Claim: domain.Claim{
 			Subject:    domain.EntityRef{Name: "user"},
 			Predicate:  "tool_error",
-			Object:     domain.ClaimObject{Literal: redacted, LiteralType: domain.LiteralText},
+			Object:     domain.ClaimObject{Literal: atomText, LiteralType: domain.LiteralText},
 			Qualifiers: map[string]string{},
 			Polarity:   domain.PolarityPositive,
 		},
-		Evidence:   domain.Evidence{Span: redacted, SourceEventID: toolEvent.ID},
+		Evidence:   domain.Evidence{Span: atomText, SourceEventID: toolEvent.ID},
 		Trust:      domain.TrustTool,
 		Confidence: 0.5,
 		Importance: 0.5,
@@ -370,6 +373,8 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 		},
 	})
 }
+
+const maxToolErrorBodyRunes = 32_000
 
 // firstNonEmpty returns the first non-blank value.
 func firstNonEmpty(values ...string) string {

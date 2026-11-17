@@ -284,6 +284,7 @@ export async function registerMemoryHooksV2(
           sessionID: stringField(input.sessionID) || undefined,
           callID: stringField(input.id) || undefined,
           tool: stringField(input.tool) || undefined,
+          args: input.args,
         });
       } catch {
         return;

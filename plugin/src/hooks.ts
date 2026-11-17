@@ -192,12 +192,13 @@ export function createMemoryHooks(deps: HookDeps = {}): MemoryHooks {
       }
     },
 
-    "tool.execute.before": async (input) => {
+    "tool.execute.before": async (input, output) => {
       try {
         core.noteToolStart({
           sessionID: input.sessionID,
           callID: input.callID,
           tool: input.tool,
+          args: output?.args,
         });
       } catch {
         return;

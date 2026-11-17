@@ -257,11 +257,50 @@ import { appendFileSync } from "node:fs";
 var CONTEXT_MARKER = "## Memory Context";
 var CONTEXT_BUDGET_MS = 800;
 var COMPACTING_QUERY = "session state decisions learnings";
-var MAX_TOOL_ERROR_CHARS = 8000;
+var MAX_TOOL_ERROR_CHARS = 32000;
+var MAX_TOOL_ARGS_CHARS = 512;
 var MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 var MAX_TOOL_SUMMARY_CHARS = 512;
 var MAX_PENDING_TOOL_STARTS = 256;
+var MAX_QUEUED_EVENTS = 256;
+var QUEUE_FLUSH_INTERVAL_MS = 1000;
+var QUEUE_FLUSH_BATCH = 32;
 var SEEN_LIMIT = 1024;
+function summarizeToolArgs(tool, args) {
+  const name = (tool ?? "").toLowerCase();
+  const record = args ?? {};
+  const pick = (...keys) => {
+    for (const key of keys) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim())
+        return value.trim();
+      if (Array.isArray(value)) {
+        const joined = value.filter((entry) => typeof entry === "string").join(" ");
+        if (joined.trim())
+          return joined.trim();
+      }
+    }
+    return "";
+  };
+  let detail = "";
+  if (name.includes("bash") || name.includes("shell") || name.includes("command")) {
+    detail = pick("command", "cmd", "script");
+  } else if (name.includes("read") || name.includes("write") || name.includes("edit") || name.includes("patch")) {
+    detail = pick("filePath", "file_path", "path", "filename");
+  } else if (name.includes("grep") || name.includes("glob") || name.includes("search")) {
+    detail = pick("pattern", "query", "regex");
+  }
+  if (!detail) {
+    try {
+      detail = JSON.stringify(args ?? {});
+    } catch {
+      detail = "";
+    }
+  }
+  if (!detail || detail === "{}")
+    return "";
+  return detail.slice(0, MAX_TOOL_ARGS_CHARS);
+}
 function createTaskTracker() {
   const pending = new Set;
   return {
@@ -476,6 +515,45 @@ function createHookCore(deps = {}) {
   let spawnAttempted = false;
   const now = deps.now ?? Date.now;
   const toolStarts = new Map;
+  const queue = [];
+  let queueDropped = 0;
+  let flushTimer;
+  function drainQueue() {
+    if (flushTimer !== undefined) {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+    }
+    const batch = queue.splice(0, QUEUE_FLUSH_BATCH);
+    return Promise.all(batch.map(async (send) => {
+      try {
+        await send();
+      } catch (error) {
+        noteFailure(error);
+      }
+    })).then(() => {
+      if (queue.length > 0)
+        scheduleFlush();
+    });
+  }
+  function scheduleFlush() {
+    if (flushTimer !== undefined)
+      return;
+    const handle = setTimeout(() => {
+      flushTimer = undefined;
+      drainQueue();
+    }, QUEUE_FLUSH_INTERVAL_MS);
+    if (typeof handle.unref === "function")
+      handle.unref();
+    flushTimer = handle;
+  }
+  function enqueue(send) {
+    if (queue.length >= MAX_QUEUED_EVENTS) {
+      queue.shift();
+      queueDropped += 1;
+    }
+    queue.push(send);
+    scheduleFlush();
+  }
   function toolStartKey(input) {
     const callID = input.callID?.trim();
     if (callID)
@@ -557,7 +635,11 @@ function createHookCore(deps = {}) {
           if (!oldest.done)
             toolStarts.delete(oldest.value);
         }
-        toolStarts.set(key, { tool: input.tool ?? "", startedAt: now() });
+        toolStarts.set(key, {
+          tool: input.tool ?? "",
+          startedAt: now(),
+          args: input.args === undefined ? undefined : summarizeToolArgs(input.tool, input.args)
+        });
       } catch {
         return;
       }
@@ -582,16 +664,10 @@ function createHookCore(deps = {}) {
           metadata.permission = input.permission;
         if (isCommand && input.command)
           metadata.command = input.command.slice(0, 200);
-        const task = (async () => {
-          try {
-            await client.event({ content: text, type: "api", metadata, extract: false });
-            hookTrace({ kind: "decision", decision_kind: input.kind, text_length: text.length });
-          } catch (error) {
-            noteFailure(error);
-            hookTrace({ kind: "decision", decision_kind: input.kind, error: errorCode(error) });
-          }
-        })();
-        tracker.track(task);
+        enqueue(async () => {
+          await client.event({ content: text, type: "api", metadata, extract: false });
+          hookTrace({ kind: "decision", decision_kind: input.kind, text_length: text.length });
+        });
       } catch {
         return;
       }
@@ -604,8 +680,10 @@ function createHookCore(deps = {}) {
           toolStarts.delete(key);
         const durationMs = started ? Math.max(0, now() - started.startedAt) : 0;
         const tool = (input.tool ?? started?.tool ?? "tool").trim() || "tool";
+        const args = (input.args ?? started?.args ?? "").trim();
         const rawSummary = (input.summary ?? "").trim();
-        const summary = (rawSummary || `${tool}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
+        const head = args ? `${tool}(${args})` : tool;
+        const summary = (rawSummary ? `${head}: ${rawSummary}` : `${head}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
         const metadata = {
           source: "opencode",
           hook: "tool.execute.after",
@@ -622,21 +700,17 @@ function createHookCore(deps = {}) {
         if (typeof input.outputBytes === "number") {
           metadata.output_bytes = String(input.outputBytes);
         }
-        const task = (async () => {
-          try {
-            await client.event({
-              content: summary,
-              type: "tool",
-              metadata,
-              extract: false
-            });
-            hookTrace({ kind: "tool-result", tool, duration_ms: durationMs });
-          } catch (error) {
-            noteFailure(error);
-            hookTrace({ kind: "tool-result", tool, error: errorCode(error) });
-          }
-        })();
-        tracker.track(task);
+        if (args)
+          metadata.args = args;
+        enqueue(async () => {
+          await client.event({
+            content: summary,
+            type: "tool",
+            metadata,
+            extract: false
+          });
+          hookTrace({ kind: "tool-result", tool, duration_ms: durationMs });
+        });
       } catch {
         return;
       }
@@ -765,7 +839,14 @@ function createHookCore(deps = {}) {
         return;
       }
     },
-    flush: () => tracker.flush()
+    queueStats: () => ({ pending: queue.length, dropped: queueDropped }),
+    flush: async () => {
+      await drainQueue();
+      await tracker.flush();
+      if (queueDropped > 0) {
+        hookTrace({ kind: "queue", dropped: queueDropped, pending: queue.length });
+      }
+    }
   };
 }
 
@@ -938,12 +1019,13 @@ function createMemoryHooks(deps = {}) {
         return;
       }
     },
-    "tool.execute.before": async (input) => {
+    "tool.execute.before": async (input, output) => {
       try {
         core.noteToolStart({
           sessionID: input.sessionID,
           callID: input.callID,
-          tool: input.tool
+          tool: input.tool,
+          args: output?.args
         });
       } catch {
         return;
@@ -1268,7 +1350,7 @@ async function registerMemoryHooksV2(context, deps = {}) {
   if (!session || typeof session.hook !== "function") {
     unavailable.push("session");
     pluginTrace("session_unavailable");
-    return { registered, unavailable };
+    return { registered, unavailable, flush: core.flush };
   }
   const sessionHook = session.hook.bind(session);
   async function registerSession(name, callback) {
@@ -1370,7 +1452,7 @@ async function registerMemoryHooksV2(context, deps = {}) {
   const tool = context.tool;
   if (!tool || typeof tool.hook !== "function") {
     unavailable.push("tool.execute.after");
-    return { registered, unavailable };
+    return { registered, unavailable, flush: core.flush };
   }
   try {
     await tool.hook("execute.before", (raw) => {
@@ -1379,7 +1461,8 @@ async function registerMemoryHooksV2(context, deps = {}) {
         core.noteToolStart({
           sessionID: stringField(input.sessionID) || undefined,
           callID: stringField(input.id) || undefined,
-          tool: stringField(input.tool) || undefined
+          tool: stringField(input.tool) || undefined,
+          args: input.args
         });
       } catch {
         return;
@@ -1415,7 +1498,7 @@ async function registerMemoryHooksV2(context, deps = {}) {
   } catch {
     unavailable.push("tool.execute.after");
   }
-  return { registered, unavailable };
+  return { registered, unavailable, flush: core.flush };
 }
 
 // src/server.ts

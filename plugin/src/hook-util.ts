@@ -11,7 +11,8 @@ import type {
 export const CONTEXT_MARKER = "## Memory Context";
 export const CONTEXT_BUDGET_MS = 800;
 export const COMPACTING_QUERY = "session state decisions learnings";
-export const MAX_TOOL_ERROR_CHARS = 8_000;
+export const MAX_TOOL_ERROR_CHARS = 32_000;
+export const MAX_TOOL_ARGS_CHARS = 512;
 export const MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 export const MAX_TOOL_SUMMARY_CHARS = 512;
 // Tool starts are held only long enough to pair with the matching result.
@@ -63,6 +64,7 @@ export interface ToolStartInput {
   sessionID?: string;
   callID?: string;
   tool?: string;
+  args?: unknown;
 }
 
 export interface ToolResultInput {
@@ -70,6 +72,7 @@ export interface ToolResultInput {
   callID?: string;
   tool?: string;
   summary?: string;
+  args?: string;
   exitCode?: number;
   outputBytes?: number;
 }
@@ -93,6 +96,43 @@ export interface HookCore {
   reportToolError(input: ToolErrorCaptureInput): void;
   queueStats(): { pending: number; dropped: number };
   flush(): Promise<void>;
+}
+
+// summarizeToolArgs keeps the one field that identifies what a tool acted on:
+// the command for a shell, the path for a file tool, the pattern for a search.
+// Everything else falls back to a bounded JSON preview.
+export function summarizeToolArgs(tool: string | undefined, args: unknown): string {
+  const name = (tool ?? "").toLowerCase();
+  const record = (args ?? {}) as Record<string, unknown>;
+  const pick = (...keys: string[]): string => {
+    for (const key of keys) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+      if (Array.isArray(value)) {
+        const joined = value.filter((entry) => typeof entry === "string").join(" ");
+        if (joined.trim()) return joined.trim();
+      }
+    }
+    return "";
+  };
+
+  let detail = "";
+  if (name.includes("bash") || name.includes("shell") || name.includes("command")) {
+    detail = pick("command", "cmd", "script");
+  } else if (name.includes("read") || name.includes("write") || name.includes("edit") || name.includes("patch")) {
+    detail = pick("filePath", "file_path", "path", "filename");
+  } else if (name.includes("grep") || name.includes("glob") || name.includes("search")) {
+    detail = pick("pattern", "query", "regex");
+  }
+  if (!detail) {
+    try {
+      detail = JSON.stringify(args ?? {});
+    } catch {
+      detail = "";
+    }
+  }
+  if (!detail || detail === "{}") return "";
+  return detail.slice(0, MAX_TOOL_ARGS_CHARS);
 }
 
 export function createTaskTracker(): TaskTracker {

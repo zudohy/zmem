@@ -111,7 +111,7 @@ func buildRetroAtom(run domain.Run, steps []domain.RunStep, closedBy domain.Clos
 			Subject:    domain.EntityRef{Name: "run"},
 			Predicate:  "retro",
 			Object:     domain.ClaimObject{Literal: run.Goal, LiteralType: domain.LiteralText},
-			Qualifiers: map[string]string{"run_id": run.ID, "closed_by": string(closedBy)},
+			Qualifiers: map[string]string{"run_id": run.ID, "closed_by": string(closedBy), "memory_type": "episodic"},
 			Polarity:   domain.PolarityPositive,
 		},
 		Evidence:   domain.Evidence{Span: run.ID},

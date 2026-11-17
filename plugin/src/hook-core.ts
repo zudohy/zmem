@@ -17,6 +17,7 @@ import {
   isRecord,
   remember,
   searchQuery,
+  summarizeToolArgs,
   toolErrorKey,
   type CaptureInput,
   type HookClient,
@@ -38,7 +39,7 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
   let spawnAttempted = false;
   const now = deps.now ?? Date.now;
   // callID -> start time, so a result can carry its duration.
-  const toolStarts = new Map<string, { tool: string; startedAt: number }>();
+  const toolStarts = new Map<string, { tool: string; startedAt: number; args?: string }>();
   // Low-priority capture queue: prompts stay synchronous, tool results and
   // decisions are batched so a burst cannot stall the host.
   const queue: Array<() => Promise<unknown>> = [];
@@ -166,7 +167,11 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
           const oldest = toolStarts.keys().next();
           if (!oldest.done) toolStarts.delete(oldest.value);
         }
-        toolStarts.set(key, { tool: input.tool ?? "", startedAt: now() });
+        toolStarts.set(key, {
+          tool: input.tool ?? "",
+          startedAt: now(),
+          args: input.args === undefined ? undefined : summarizeToolArgs(input.tool, input.args),
+        });
       } catch {
         return;
       }
@@ -207,8 +212,10 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
         if (started) toolStarts.delete(key);
         const durationMs = started ? Math.max(0, now() - started.startedAt) : 0;
         const tool = (input.tool ?? started?.tool ?? "tool").trim() || "tool";
+        const args = (input.args ?? started?.args ?? "").trim();
         const rawSummary = (input.summary ?? "").trim();
-        const summary = (rawSummary || `${tool}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
+        const head = args ? `${tool}(${args})` : tool;
+        const summary = (rawSummary ? `${head}: ${rawSummary}` : `${head}: ok`).slice(0, MAX_TOOL_SUMMARY_CHARS);
 
         const metadata: Record<string, string> = {
           source: "opencode",
@@ -223,6 +230,7 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
         if (typeof input.outputBytes === "number") {
           metadata.output_bytes = String(input.outputBytes);
         }
+        if (args) metadata.args = args;
 
         enqueue(async () => {
           await client.event({

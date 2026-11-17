@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"zmem/internal/domain"
+	"zmem/internal/store"
 )
 
 // runGoalLimit bounds the goal copied from the first message of a run.
@@ -55,6 +58,7 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 			return
 		}
 		_ = s.store.AttachSourceEventRun(ctx, event.ID, created.ID)
+		_ = s.setSessionSource(ctx, created.ID, s.sessionSource(ctx, sessionID))
 		return
 	}
 
@@ -78,6 +82,27 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 	}
 	_ = s.store.AttachSourceEventRun(ctx, event.ID, run.ID)
 	s.appendCaptureStep(ctx, run, event)
+}
+
+// sessionSource infers how a session began: an existing run for the session
+// means this one resumed it.
+func (s *Server) sessionSource(ctx context.Context, sessionID string) string {
+	existing, err := s.store.ListRuns(ctx, store.RunFilter{SessionID: sessionID, Limit: 1})
+	if err == nil && len(existing) > 0 {
+		return "resume"
+	}
+	return "startup"
+}
+
+// setSessionSource records the inferred source on one run.
+func (s *Server) setSessionSource(ctx context.Context, runID, source string) error {
+	return s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE runs SET session_source = ? WHERE id = ?`, source, runID); err != nil {
+			return fmt.Errorf("store: set session source on %s: %w", runID, err)
+		}
+		return nil
+	})
 }
 
 // appendCaptureStep turns a stored tool or file event into a run step. The step
