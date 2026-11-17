@@ -143,7 +143,7 @@ daemon handleEventCreate
 
 ## 7. 安全
 
-- `body` 与 `content` 同一套脱敏规则（插件侧一次、daemon admission 一次），避免"摘要干净、正文带密钥"的漏洞。
+- - `body` 与 `content` 走同一套脱敏（插件一次、daemon admission 一次），避免摘要干净、正文带密钥。这是**已知模式匹配的 best-effort**（Bearer/token/私钥/云 AK 等），不等于形式化保证；验收口径按此收窄。
 - `GET /v1/events/{id}` 必须做 namespace 校验；跨 namespace 一律 404（与 runs 端点一致）。
 - `.mem` 导出默认包含 `body`（容量小、审计需要），提供 `ZMEM_EXPORT_BODIES=off` 关闭。
 - 二进制/图片不处理：`body` 只接受文本，超出上限按文本截断。
@@ -188,7 +188,7 @@ daemon handleEventCreate
 | 状态未知时如何显示 | `unknown` + UI 中性灰 | 不把"没有退出码"包装成"成功" |
 
 
-## 14. 最终变更清单（汇总 §12/§13 与 §11 决策）
+## 14. 最终变更清单（汇总 §12/§13/§11 与终审修订）
 
 ### 14.1 数据结构（迁移 006，一次完成）
 
@@ -207,7 +207,7 @@ daemon handleEventCreate
 | P2 | 同一 call 的重复上报带幂等键 | §13 P5 |
 | P3 | 状态四态派生：denied → error(标记) → error(exit≠0) → ok(exit=0) → unknown | §12-1 / §13 P3 |
 | P4 | 顺序固定为 redact → truncate → sha256(脱敏后全文) | §12-2 / §13 P2 |
-| P5 | body 首尾各半截断：成功 8 KB、失败 32 KB，附字节数与截断标记 | §2 差距 |
+| P5 | body 首尾各半截断：成功 8 KB、失败 32 KB，附字节数与截断标记；**摘要回退链：title → body 首个非空行（≤120 字）→ tool+status** | 摘要为空时退化的风险 |
 | P6 | 从 `output.metadata` 提取 `exit_code` / `cwd`，缺失则留空、不猜 | §2 差距 |
 
 ### 14.3 daemon（internal/daemon 与 internal/store）
@@ -218,7 +218,7 @@ daemon handleEventCreate
 | D2 | `handleToolError` 降级为兼容端点：内部转调事件路径 | §13 P1 |
 | D3 | `recordCaptureActivity` 成功与失败都追加 step | §13 P1 |
 | D4 | 失败 atom 的 `text` 取错误正文前 600 字符，摘要放 `qualifiers.summary` | §13 P4 |
-| D5 | 新增 `GET /v1/events/{id}`：写入者或 operator 可读，其余 404 | §12-3 |
+| D5 | 新增 `GET /v1/events/{id}`：写入者或 operator 可读，其余 404；**`body` 为空时回退 `content`（旧格式）并在响应标 `legacy_body=1`** | §12-3 与历史数据兼容 |
 | D6 | `PruneCapture` 清空过期 body 并置 `body_expired`；会话级 `ZMEM_BODY_SESSION_CAP`（默认 512 KB） | §12-2 / §12-4 |
 | D7 | `capture_stats` 记录 body 字节最大值与均值 | §12-5 观测闸门 |
 
@@ -226,9 +226,10 @@ daemon handleEventCreate
 
 | 编号 | 变更 |
 |---|---|
-| U1 | Runs 页点 step 展开正文；unknown 中性灰、body_expired 与导入缺失分别提示 |
-| DOC1 | §5 已合并为单入口（本版已完成） |
-| DOC2 | §11 四项决策已定（本版已完成） |
+| U1 | Runs 页点 step 展开正文；unknown 中性灰；`body_expired`、`legacy_body`、导入缺失分别提示 |
+| DOC1 | §5 已合并为单入口（已完成） |
+| DOC2 | §11 四项决策已定（已完成） |
+| DOC3 | 脱敏口径收窄为 best-effort（已完成） |
 
 ### 14.5 明确不做
 
@@ -244,7 +245,24 @@ daemon handleEventCreate
 1. 一次失败的工具调用在 Runs 页有 step，且 `status=error`；
 2. 同一 `session:call_id` 重复上报两次，`source_events` 一条、`run_steps` 一条；
 3. 长输出截断后首尾都保留，`body_truncated=1` 且 `body_bytes` 为原始字节；
-4. 含假密钥的输出，库内 content 与 body 均无明文；
+4. 含**已知密钥模式**（Bearer、token、私钥头、云 AK）的输出，content 与 body 均不出现这些模式（best-effort，非形式化保证）；
 5. `exit_code` 缺失且无错误标记时 `status=unknown`，UI 不显示成功；
 6. 时钟拨到 +8 天，成功 body 清空且 `body_expired=1`，失败 body 保留；
 7. 对 body 中任意词执行 `search` 无命中（证明未索引）。
+
+### 14.7 已知取舍与触发条件
+
+| 取舍 | 现状 | 触发条件与动作 |
+|---|---|---|
+| 摘要与正文双字段（两处真相） | 摘要由 title/body 首行派生，方向单一，body 只写不改 | 若出现摘要与正文不一致的工单：在写入时同步生成，禁止读时反推 |
+| 正文与 atoms/FTS 同库 | 8 KB 走 SQLite 溢出页，主 B 树不变宽 | 一周内 body 均值 > 4 KB 或撞上限 > 30%：切换为「≤2 KB 内联、更大落 artifacts」 |
+| 重复输出未去重 | 同一 `go build` 输出可能重复存 7 天 | 24 小时内 `body_sha256` 重复率 > 30%：实现 `body_ref` 或 `GET /v1/events/{id}?by_sha=1`，写入侧跳过重复正文 |
+
+### 14.8 实施顺序
+
+```
+A（无 body）：合并入口 + 幂等 + 四态 + 迁移 006 的 run_steps 重建
+B：body 五列 + redact→truncate→sha256 + 摘要回退链
+C：失败 atom 取正文前 600 + 读取侧 legacy 回退
+D：UI 展开 + 三态提示 + prune 清 body + 统计闸门
+```
