@@ -524,6 +524,7 @@ describe("V2 runtime hooks", () => {
       sessionID: "s1",
       id: "call_1",
       tool: "bash",
+      args: { command: "pnpm test" },
     });
     callbacks.get("tool.execute.after")!({
       sessionID: "s1",
@@ -536,7 +537,8 @@ describe("V2 runtime hooks", () => {
 
     const event = calls.events.find((entry) => entry.type === "tool");
     expect(event).toBeDefined();
-    expect(event!.content).toBe("bash: pnpm test");
+    expect(event!.content).toBe("bash(pnpm test): pnpm test");
+    expect(event!.metadata?.args).toBe("pnpm test");
     expect(event!.metadata?.tool).toBe("bash");
     expect(event!.metadata?.status).toBe("ok");
     expect(event!.metadata?.call_id).toBe("call_1");

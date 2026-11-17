@@ -1,9 +1,12 @@
 package daemon
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,6 +168,42 @@ func TestCaptureEndpoints(t *testing.T) {
 		}
 		if step.EventID == "" || step.Summary == "" {
 			t.Fatalf("step lacks provenance or summary: %#v", step)
+		}
+	})
+
+	t.Run("session source and episodic retro are recorded", func(t *testing.T) {
+		status, _, body := client.do(http.MethodPost, "/v1/events", requestOptions{
+			token: testTokenA,
+			jsonBody: map[string]any{
+				"content":     "session compacted",
+				"type":        "api",
+				"session_id":  "sess-capture",
+				"occurred_at": restTestNow.Add(time.Minute).Format(time.RFC3339Nano),
+				"metadata":    map[string]string{"hook": "session.compaction"},
+			},
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("POST compaction event status = %d (body %s)", status, body)
+		}
+
+		var source string
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT session_source FROM runs WHERE session_id = 'sess-capture' ORDER BY started_at LIMIT 1`).Scan(&source)
+		}); err != nil {
+			t.Fatalf("read session_source: %v", err)
+		}
+		if source != "startup" {
+			t.Fatalf("session_source = %q, want startup", source)
+		}
+
+		var qualifiers string
+		if err := st.WithWriteTx(context.Background(), func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT qualifiers FROM memory_atoms WHERE predicate = 'retro' LIMIT 1`).Scan(&qualifiers)
+		}); err != nil {
+			t.Fatalf("read retro qualifiers: %v", err)
+		}
+		if !strings.Contains(qualifiers, "episodic") {
+			t.Fatalf("retro qualifiers = %q, want memory_type episodic", qualifiers)
 		}
 	})
 

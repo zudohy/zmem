@@ -30,6 +30,8 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 		return
 	}
 
+	source := s.sessionSource(ctx, sessionID)
+
 	if closedBy, ok := closeSignal(event); ok {
 		s.closeRunWithRetro(ctx, agent, event, closedBy)
 		return
@@ -58,7 +60,7 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 			return
 		}
 		_ = s.store.AttachSourceEventRun(ctx, event.ID, created.ID)
-		_ = s.setSessionSource(ctx, created.ID, s.sessionSource(ctx, sessionID))
+		_ = s.setSessionSource(ctx, created.ID, source)
 		return
 	}
 
@@ -81,6 +83,7 @@ func (s *Server) recordCaptureActivity(ctx context.Context, agent authenticatedA
 		}
 	}
 	_ = s.store.AttachSourceEventRun(ctx, event.ID, run.ID)
+	_ = s.setSessionSource(ctx, run.ID, source)
 	s.appendCaptureStep(ctx, run, event)
 }
 
