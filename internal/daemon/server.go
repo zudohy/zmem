@@ -286,6 +286,24 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 			return
 		}
 		s.handleShareDelete(w, r, agent)
+	case r.URL.Path == "/v1/runs":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleRunList(w, r, agent)
+	case len(r.URL.Path) > len("/v1/runs/") && r.URL.Path[:len("/v1/runs/")] == "/v1/runs/":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleRunGet(w, r, agent)
+	case len(r.URL.Path) > len("/v1/artifacts/") && r.URL.Path[:len("/v1/artifacts/")] == "/v1/artifacts/":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleArtifactGet(w, r, agent)
 	case r.URL.Path == "/v1/search":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)

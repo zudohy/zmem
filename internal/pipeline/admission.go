@@ -60,6 +60,11 @@ type SourceEventInput struct {
 	IdempotencyKey string
 	OccurredAt     *time.Time
 	Metadata       map[string]string
+	SessionID      string
+	RunID          string
+	ParentEventID  string
+	// Trust defaults from Type: tool -> tool, import -> external, else user.
+	Trust domain.Trust
 }
 
 // Admission validates, redacts, and persists source events. The zero value is
@@ -79,14 +84,15 @@ type Admission struct {
 const sourceEventInsertSQL = `
 INSERT INTO source_events (
     id, namespace_id, agent_id, type, content, content_hash,
-    idempotency_key, trust, occurred_at, recorded_at, metadata, redaction_report
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    idempotency_key, trust, occurred_at, recorded_at, metadata, redaction_report,
+    session_id, run_id, parent_event_id, bytes
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // sourceEventSelectColumns is the column order scanSourceEvent expects.
 const sourceEventSelectColumns = `
     id, namespace_id, COALESCE(agent_id, ''), type, content, content_hash,
     COALESCE(idempotency_key, ''), trust, occurred_at, recorded_at, metadata,
-    redaction_report`
+    redaction_report, session_id, run_id, parent_event_id, bytes`
 
 // rowScanner is satisfied by *sql.Row.
 type rowScanner interface {
@@ -214,6 +220,13 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 		}
 
 		hash := sha256.Sum256([]byte(redactedContent))
+		trust := input.Trust
+		if trust == "" {
+			trust = defaultTrustForType(sourceType)
+		}
+		if !trust.Valid() {
+			return fmt.Errorf("%w: %q", domain.ErrInvalidTrust, trust)
+		}
 		event := domain.SourceEvent{
 			ID:              id,
 			NamespaceID:     namespaceID,
@@ -222,7 +235,11 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			Content:         redactedContent,
 			ContentHash:     hex.EncodeToString(hash[:]),
 			IdempotencyKey:  idempotencyKey,
-			Trust:           domain.TrustUser,
+			Trust:           trust,
+			SessionID:       strings.TrimSpace(input.SessionID),
+			RunID:           strings.TrimSpace(input.RunID),
+			ParentEventID:   strings.TrimSpace(input.ParentEventID),
+			Bytes:           int64(len(redactedContent)),
 			OccurredAt:      occurredAt,
 			RecordedAt:      recordedAt,
 			Metadata:        metadata,
@@ -245,6 +262,10 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			event.RecordedAt.UnixMicro(),
 			string(metadataJSON),
 			string(reportJSON),
+			event.SessionID,
+			event.RunID,
+			event.ParentEventID,
+			event.Bytes,
 		); err != nil {
 			return fmt.Errorf("pipeline: insert source event: %w", err)
 		}
@@ -260,6 +281,18 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 		return domain.SourceEvent{}, false, err
 	}
 	return stored, created, nil
+}
+
+// defaultTrustForType maps a source type onto the trust level it implies.
+func defaultTrustForType(t domain.SourceType) domain.Trust {
+	switch t {
+	case domain.SourceTool:
+		return domain.TrustTool
+	case domain.SourceImport:
+		return domain.TrustExternal
+	default:
+		return domain.TrustUser
+	}
 }
 
 // limits resolves the configured content bounds with their zero-value defaults.
@@ -322,6 +355,9 @@ func scanSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 		occurredAt               sql.NullInt64
 		recordedAt               int64
 		metadataJSON, reportJSON string
+		sessionID, runID         string
+		parentEventID            string
+		byteCount                int64
 	)
 	if err := row.Scan(
 		&event.ID,
@@ -336,6 +372,10 @@ func scanSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 		&recordedAt,
 		&metadataJSON,
 		&reportJSON,
+		&sessionID,
+		&runID,
+		&parentEventID,
+		&byteCount,
 	); err != nil {
 		return domain.SourceEvent{}, err
 	}
@@ -353,6 +393,10 @@ func scanSourceEvent(row rowScanner) (domain.SourceEvent, error) {
 	event.Type = domain.SourceType(sourceType)
 	event.IdempotencyKey = idempotencyKey
 	event.Trust = domain.Trust(trust)
+	event.SessionID = sessionID
+	event.RunID = runID
+	event.ParentEventID = parentEventID
+	event.Bytes = byteCount
 	if occurredAt.Valid {
 		converted := time.UnixMicro(occurredAt.Int64).UTC()
 		event.OccurredAt = &converted

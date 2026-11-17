@@ -97,6 +97,10 @@ type eventView struct {
 	RecordedAt      time.Time         `json:"recorded_at"`
 	Metadata        map[string]string `json:"metadata"`
 	RedactionReport map[string]string `json:"redaction_report"`
+	SessionID       string            `json:"session_id,omitempty"`
+	RunID           string            `json:"run_id,omitempty"`
+	ParentEventID   string            `json:"parent_event_id,omitempty"`
+	Bytes           int64             `json:"bytes"`
 }
 
 type memoryEventView struct {
@@ -149,6 +153,10 @@ type eventRequest struct {
 	Metadata       map[string]string `json:"metadata"`
 	Actor          string            `json:"actor"`
 	Extract        bool              `json:"extract"`
+	SessionID      string            `json:"session_id"`
+	RunID          string            `json:"run_id"`
+	ParentEventID  string            `json:"parent_event_id"`
+	Trust          string            `json:"trust"`
 }
 
 type atomPatchRequest struct {
@@ -239,6 +247,10 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 			IdempotencyKey: req.IdempotencyKey,
 			OccurredAt:     req.OccurredAt,
 			Metadata:       req.Metadata,
+			SessionID:      req.SessionID,
+			RunID:          req.RunID,
+			ParentEventID:  req.ParentEventID,
+			Trust:          domain.Trust(req.Trust),
 		})
 		return ingestErr
 	})
@@ -861,6 +873,10 @@ func eventViewOf(event domain.SourceEvent) eventView {
 		ContentHash:     event.ContentHash,
 		IdempotencyKey:  event.IdempotencyKey,
 		Trust:           string(event.Trust),
+		SessionID:       event.SessionID,
+		RunID:           event.RunID,
+		ParentEventID:   event.ParentEventID,
+		Bytes:           event.Bytes,
 		OccurredAt:      event.OccurredAt,
 		RecordedAt:      event.RecordedAt,
 		Metadata:        metadata,

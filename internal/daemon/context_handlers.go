@@ -43,7 +43,8 @@ type toolErrorRequest struct {
 
 // toolErrorResponse returns the committed atom summary.
 type toolErrorResponse struct {
-	Atom atomSummaryView `json:"atom"`
+	Atom    atomSummaryView `json:"atom"`
+	EventID string          `json:"event_id,omitempty"`
 }
 
 // handleContext runs hybrid retrieval, applies decay, filters by read
@@ -267,6 +268,29 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 		return
 	}
 
+	now := s.currentTime()
+
+	// Write the source event first so every tool-derived atom has provenance and
+	// the failure also reaches the process lane.
+	admission := &pipeline.Admission{Store: s.store}
+	toolEvent, _, eventErr := admission.Ingest(r.Context(), pipeline.SourceEventInput{
+		NamespaceID: agent.NamespaceID,
+		AgentID:     agent.ID,
+		Type:        domain.SourceTool,
+		Trust:       domain.TrustTool,
+		Content:     redacted,
+		OccurredAt:  &now,
+		Metadata: map[string]string{
+			"tool":  strings.TrimSpace(req.Tool),
+			"error": truncateRunes(strings.TrimSpace(req.Error), 512),
+			"hook":  "tool.execute.after",
+		},
+	})
+	if eventErr != nil {
+		writeAdmissionError(w, eventErr)
+		return
+	}
+
 	id, err := newToolErrorAtomID()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
@@ -288,12 +312,12 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 			Qualifiers: map[string]string{},
 			Polarity:   domain.PolarityPositive,
 		},
-		Evidence:   domain.Evidence{Span: redacted},
+		Evidence:   domain.Evidence{Span: redacted, SourceEventID: toolEvent.ID},
 		Trust:      domain.TrustTool,
 		Confidence: 0.5,
 		Importance: 0.5,
 		Status:     domain.StatusActive,
-		RecordedAt: s.currentTime(),
+		RecordedAt: now,
 	}
 
 	var stored domain.Atom
@@ -314,6 +338,7 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 	}
 
 	writeJSON(w, http.StatusCreated, toolErrorResponse{
+		EventID: toolEvent.ID,
 		Atom: atomSummaryView{
 			ID:         stored.ID,
 			Text:       stored.Text,
