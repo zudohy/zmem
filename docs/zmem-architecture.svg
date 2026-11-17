@@ -172,7 +172,7 @@
 <text x="1105" y="681.5" font-size="18" fill="#1e1e1e" text-anchor="middle">LLM 抽取器</text>
 <text x="1105" y="704.0" font-size="14" fill="#495057" text-anchor="middle">可选（--llm）</text>
 <text x="355" y="771.5" font-size="18" fill="#1e1e1e" text-anchor="middle">写入处理器</text>
-<text x="355" y="794.0" font-size="14" fill="#495057" text-anchor="middle">atoms · events</text>
+<text x="355" y="794.0" font-size="14" fill="#495057" text-anchor="middle">atoms · events · runs</text>
 <text x="855" y="771.5" font-size="18" fill="#1e1e1e" text-anchor="middle">读取处理器</text>
 <text x="855" y="794.0" font-size="14" fill="#495057" text-anchor="middle">search · context</text>
 <text x="355" y="925.5" font-size="18" fill="#1e1e1e" text-anchor="middle">准入</text>
@@ -192,9 +192,9 @@
 <text x="1105" y="1087.5" font-size="18" fill="#1e1e1e" text-anchor="middle">上下文装配</text>
 <text x="1105" y="1110.0" font-size="14" fill="#495057" text-anchor="middle">预算 + 不可信围栏</text>
 <text x="730" y="1249.5" font-size="18" fill="#1e1e1e" text-anchor="middle">单写队列 → SQLite（WAL）</text>
-<text x="730" y="1272.0" font-size="14" fill="#495057" text-anchor="middle">~/.zmem/zmem.db · atoms · events · entities · FTS5</text>
-<text x="730" y="1411.5" font-size="18" fill="#1e1e1e" text-anchor="middle">导出 / 导入 .mem · 备份 · 清理 · 任务 · 生命周期</text>
-<text x="730" y="1434.0" font-size="14" fill="#495057" text-anchor="middle">仅 operator 可用，全部经过存储串行化</text>
+<text x="730" y="1272.0" font-size="14" fill="#495057" text-anchor="middle">~/.zmem/zmem.db · atoms · events · entities · FTS5 · runs · steps · artifacts</text>
+<text x="730" y="1411.5" font-size="18" fill="#1e1e1e" text-anchor="middle">导出 / 导入 .mem · 备份 · 分层清理 · 任务 · 生命周期</text>
+<text x="730" y="1434.0" font-size="14" fill="#495057" text-anchor="middle">仅 operator 可用；过程数据按 30/90 天分层清理</text>
 <text x="24" y="56" font-size="32" fill="#1e1e1e">zmem 架构：本地优先的编码 Agent 记忆</text>
 <text x="24" y="86" font-size="16" fill="#495057">实线 = 调用 · 虚线 = 可选 / 运维</text>
 </g></svg>

@@ -64,7 +64,7 @@ const nodes = [
 
   ["router", "路由 + 鉴权 + 处理器", "令牌 → agent → 命名空间", "gD", 0, 0, 460, "daemon"],
   ["llm", "LLM 抽取器", "可选（--llm）", "gD", 3, 0, 0, "optional", true],
-  ["writeH", "写入处理器", "atoms · events", "gD", 0, 1, 0, "daemon"],
+  ["writeH", "写入处理器", "atoms · events · runs", "gD", 0, 1, 0, "daemon"],
   ["readH", "读取处理器", "search · context", "gD", 2, 1, 0, "daemon"],
 
   ["admission", "准入", "幂等校验", "gE", 0, 0, 0, "write"],
@@ -77,8 +77,8 @@ const nodes = [
   ["decay", "时间衰减", "半衰期加权", "gF", 2, 0, 0, "read"],
   ["context", "上下文装配", "预算 + 不可信围栏", "gF", 3, 0, 0, "read"],
 
-  ["store", "单写队列 → SQLite（WAL）", "~/.zmem/zmem.db · atoms · events · entities · FTS5", "gG", 0, 0, 960, "store"],
-  ["ops", "导出 / 导入 .mem · 备份 · 清理 · 任务 · 生命周期", "仅 operator 可用，全部经过存储串行化", "gH", 0, 0, 960, "ops"],
+  ["store", "单写队列 → SQLite（WAL）", "~/.zmem/zmem.db · atoms · events · entities · FTS5 · runs · steps · artifacts", "gG", 0, 0, 960, "store"],
+  ["ops", "导出 / 导入 .mem · 备份 · 分层清理 · 任务 · 生命周期", "仅 operator 可用；过程数据按 30/90 天分层清理", "gH", 0, 0, 960, "ops"],
 ];
 
 const laneMap = new Map(lanes.map((l) => [l.id, l]));

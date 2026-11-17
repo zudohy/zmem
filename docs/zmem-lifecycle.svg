@@ -178,9 +178,10 @@
 <text x="1105" y="903.8" font-size="14" fill="#495057" text-anchor="middle">删除</text>
 <path d="M1271.5 833.5 C1326.6 834.3, 1382.0 833.9, 1438.0 834.0 Q1460.2 834.5 1460.4 856.7 C1460.4 869.1, 1459.4 881.7, 1460.0 896.0 Q1459.6 917.7 1438.1 918.5 C1383.1 917.4, 1329.1 918.4, 1272.0 918.0 Q1250.2 918.8 1249.8 895.4 C1249.6 883.3, 1250.6 869.6, 1250.0 856.0 Q1250.6 834.0 1271.4 833.9 Z" fill="#e9ecef" fill-opacity="0.6" stroke="none"/>
 <path d="M1271.6 834.4 C1326.4 833.4, 1381.2 833.7, 1438.0 834.0 Q1460.2 834.4 1459.5 855.3 C1459.4 869.1, 1460.5 882.5, 1460.0 896.0 Q1460.5 917.8 1438.0 917.3 C1383.6 917.8, 1329.0 918.3, 1272.0 918.0 Q1249.3 917.3 1250.0 895.4 C1249.7 882.9, 1250.5 869.4, 1250.0 856.0 Q1249.9 834.4 1271.8 834.0 Z" fill="none" stroke="#1e1e1e" stroke-width="2"/>
-<text x="1355" y="872.5" font-size="18" fill="#1e1e1e" text-anchor="middle">导出 .mem / 备份</text>
-<text x="1355" y="895.0" font-size="14" fill="#495057" text-anchor="middle">消亡前可整体搬走</text>
+<text x="1355" y="863.8" font-size="18" fill="#1e1e1e" text-anchor="middle">导出 .mem / 备份</text>
+<text x="1355" y="886.3" font-size="14" fill="#495057" text-anchor="middle">artifact 不导出 · 保留摘</text>
+<text x="1355" y="903.8" font-size="14" fill="#495057" text-anchor="middle">要</text>
 <text x="24" y="56" font-size="32" fill="#1e1e1e">一条长提示词的一生：捕获 → 落库 → 召回 → 消亡</text>
 <text x="24" y="88" font-size="16" fill="#495057">橙色 = 写入链路 · 绿色 = 读取链路 · 红色 = 生命周期终点 · 虚线 = 归档逃生</text>
-<text x="24" y="984" font-size="15" fill="#495057">物理删除只发生在 purge；衰减是查询期打分、不改库；memory_events 与 .mem 归档是死后的唯一痕迹。</text>
+<text x="24" y="984" font-size="15" fill="#495057">物理删除只发生在 purge；衰减是查询期打分、不改库。新增过程层：runs · run_steps · artifacts（30 天）· retro（episodic 汇总）· failures lane（不索引）。</text>
 </g></svg>

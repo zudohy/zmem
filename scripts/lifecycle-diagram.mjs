@@ -66,7 +66,7 @@ const nodes = [
   ["ttl", "TTL 到期", "jobs 扫描 → expired", "g5", 1, 0, "death"],
   ["softdel", "用户删除", "zmem delete → 软删", "g5", 2, 0, "death"],
   ["purge", "prune / purge", "超过 purge-after 才物理删除", "g5", 3, 0, "death"],
-  ["archive", "导出 .mem / 备份", "消亡前可整体搬走", "g5", 4, 0, "escape"],
+  ["archive", "导出 .mem / 备份", "artifact 不导出 · 保留摘要", "g5", 4, 0, "escape"],
 ];
 
 const laneMap = new Map(lanes.map((l) => [l.id, l]));
@@ -597,7 +597,7 @@ svg.push(
 );
 svg.push(
   `<text x="24" y="${H - pad - 6}" font-size="15" fill="#495057">${esc(
-    "物理删除只发生在 purge；衰减是查询期打分、不改库；memory_events 与 .mem 归档是死后的唯一痕迹。",
+    "物理删除只发生在 purge；衰减是查询期打分、不改库。新增过程层：runs · run_steps · artifacts（30 天）· retro（episodic 汇总）· failures lane（不索引）。",
   )}</text>`,
 );
 svg.push(`</g></svg>`);
