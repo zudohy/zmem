@@ -145,6 +145,12 @@ func Import(ctx context.Context, src, target string, opts ImportOptions) (Import
 		_ = st.Close()
 		return result, fmt.Errorf("export: rebuild fts in %s: %w", target, err)
 	}
+	// Artifact files are never archived, so imported rows are cleared and their
+	// steps marked expired instead of pointing at paths this machine lacks.
+	if _, err := st.MarkArtifactsMissing(ctx); err != nil {
+		_ = st.Close()
+		return result, fmt.Errorf("export: clear imported artifacts in %s: %w", target, err)
+	}
 	if err := st.IntegrityCheck(ctx); err != nil {
 		_ = st.Close()
 		return result, fmt.Errorf("export: verify imported database %s: %w", target, err)
