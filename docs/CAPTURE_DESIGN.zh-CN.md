@@ -12,24 +12,30 @@
 | 用户提示词 | `chat.message` / `session.prompt` → `POST /v1/events` | `source_events` → atomizer → `memory_atoms` | `user` |
 | 工具**失败** | `tool.execute.after` 失败分支 → `POST /v1/tool-errors` | 直接 commit 一条 atom（`predicate=tool_error`） | `tool` |
 
-用真实库（240 条 atom）量化这个缺口：
+用真实库（241 条 atom / 218 条 source_events）量化这个缺口：
 
 ```
-kind      fact 140 · note 33 · preference 29 · decision 21 · task 12 · event 5
-trust     user 211 · tool 29
-有 source_event 证据   211 / 240        ← 29 条 tool_error 全部没有 provenance
+atoms     kind  fact 141 · note 33 · preference 29 · decision 21 · task 12 · event 5
+atoms     trust user 212 · tool 29
+provenance 有 source_event 212 / 241      ← 29 条 tool_error 全部没有 provenance
 predicate 去重后 80+ 种，绝大多数只出现 1 次
-status    active 240 / 240             ← 生命周期字段存在，但没有一处真正发生过
+status    active 241 / 241                ← 生命周期字段存在，但没有一处真正发生过
+
+source_events  type  message 218 / 218    ← tool / file / import / api 一次都没用过
+source_events  trust user 218 / 218       ← tool / external / derived 一次都没用过
+source_events  content  avg 56 字 · max 1270 · 全表 12 KB
+source_events  occurred_at 218 / 218 NULL ← 只有 recorded_at，发生时间全丢
+source_events  metadata  只有 source/session_id/message_id/agent/project/extractor
 ```
 
 由此得到四个具体缺陷：
 
-1. **过程缺失**。只知道"用户说过什么"，不知道"实际做了什么、结果如何"。240 条 atom 里 `kind=event` 只有 5 条，没有任何"一次任务"的载体。
+1. **过程缺失**。只知道"用户说过什么"，不知道"实际做了什么、结果如何"。241 条 atom 里 `kind=event` 只有 5 条，没有任何"一次任务"的载体。
 2. **成功路径缺失**。工具成功输出的分支在 `plugin/src/hooks.ts` 里直接 `return`，于是"这个错误上次是怎么修好的"永远检索不到；库里只有失败。
 3. **provenance 断裂**。`handleToolError`（`internal/daemon/context_handlers.go`）直接构造 atom 落库，不经过 `source_events`，所以这 29 条记忆不可回溯、不可 reextract、不进事件账本。
 4. **谓词漂移**。`偏好` / `偏好使用` / `偏好参考` / `偏好参考风格` / `偏好风格参考` 是同一件事的五个版本，聚合与召回都被削弱。
 
-结论：不是"再加一种事件"就能解决，需要把**采集分成层**，并且把"引用而非复制"作为默认。
+结论：不是"再加一种事件"就能解决，需要把**采集分成层**，并且把"引用而非复制"作为默认；而落地的第一现场是插件 hook——表结构早就留好了 `tool`/`file`/`api`/`import` 四个类型，缺的是没人往里写。
 
 ## 2. 目标与非目标
 
@@ -77,20 +83,23 @@ L3 汇总层   run_summary atom（新增 kind=retro）—— 可复用的经验
 
 分层原则：**越靠下越贵、越靠下越可丢**。L0 有 TTL，L2 有 TTL，L1/L3 与现有 decay/purge 共用生命周期。
 
-### 4.1 L0：事件类型扩展
+### 4.1 L0：事件类型（修正：复用现有 `type` 列，不必新增）
 
-`source_events` 新增列：`kind`、`session_id`、`run_id`、`parent_event_id`、`bytes`。
+`source_events` 建表时已经写死了枚举 `type IN ('message','tool','file','import','api')` 与 `trust IN ('user','tool','external','derived')`，但真实库 218 条全部是 `type=message`、`trust=user`，其余四类一次都没用过。所以这里**不新增 `kind` 列**，只补四列：`session_id`、`run_id`、`parent_event_id`、`bytes`。
 
-| kind | 触发点 | 内容 | 默认保留 |
-|---|---|---|---|
-| `message` | `chat.message` / `session.prompt`（现有） | 用户原文 | 30 天 |
-| `assistant_turn` | 会话结束或 compaction | 助手回复的**摘要**，不存原文 | 30 天 |
-| `tool_call` | `tool.execute.after`（新增成功分支） | 工具名、参数摘要、状态、耗时、退出码 | 90 天 |
-| `tool_result` | 同上 | 结果摘要 + artifact 指针（不存 stdout 全文） | 7 天 |
-| `file_change` | 工具报告写入时 | 路径、增删行数、`sha256`（diff 存 artifact） | 30 天 |
-| `session_summary` | compaction / 会话结束 | 目标、结论、未决项 | 永久（走 atom） |
+| type | 触发点 | content 放什么 | 进 metadata 的字段 | 默认保留 |
+|---|---|---|---|---|
+| `message` | `chat.message` / `session.prompt`（现有） | 用户原文 | `session_id` `message_id` `agent` `model` `variant` `source` | 30 天 |
+| `tool` | `tool.execute.after`（成功与失败都发） | 一行摘要（如 `bash: pnpm test → exit 0`） | `tool` `call_id` `status` `duration_ms` `output_bytes` `title` `args_hash` `truncated` `artifact_id` | 90 天（失败 30 天） |
+| `file` | 工具报告写入时 | 路径 + 增删行数 | `path` `sha256` `added` `removed` `artifact_id` | 30 天 |
+| `api` | CLI / SDK 显式写入 | 调用摘要 | `endpoint` `status` | 30 天 |
+| `import` | `.mem` 导入 | 归档摘要 | `archive` `source_schema` | 永久 |
 
-摘要上限：单事件 8 KB（`redact → truncate → 标记 truncated=true`），超过部分写 artifact 文件并在事件里留指针。
+`occurred_at` 必须开始写入（当前 218 条全为 NULL）。没有它，run 的时间轴和「失败到修复隔了多久」都做不出来。
+
+**为什么用 metadata 而不是加列**：工具种类会持续增加（bash、edit、grep、自定义 MCP），逐个加列会让最热的表反复迁移；只把要建索引的字段（`session_id`、`run_id`）提升为列，其余进 JSON。
+
+摘要上限：单事件 `content` 8 KB、metadata 2 KB、`title` 512 字符；超限截断并置 `truncated=true`，全文写 artifact 并在 metadata 留 `artifact_id`。
 
 ### 4.2 L1：事实层补两件事
 
@@ -146,22 +155,49 @@ CREATE TABLE artifacts (
 
 生成方式两选一（见开放问题 2）：本地 `internal/llm` 抽取器，或复用宿主模型（若 hook 能拿到）。
 
-## 5. 采集契约（按现有 hook 落位）
+## 5. Hook 契约（按 `@opencode-ai/plugin` 1.19.5 的真实签名）
 
-| 位置 | 现状 | 改法 |
-|---|---|---|
-| `plugin/src/hooks.ts` `chat.message` | 采集原文 | 不变；补 `session_id` |
-| `plugin/src/hooks.ts` `tool.execute.after` | **成功分支直接 return** | 成功分支也上报，`kind=tool_call` + 摘要；失败分支继续走 `/v1/tool-errors` |
-| `plugin/src/v2-hooks.ts` `session.prompt` | 采集原文 | 不变 |
-| `plugin/src/v2-hooks.ts` `tool.execute.after` | 只报失败 | 同上 |
-| 新增 `session.compaction` 后置 | 只注入上下文 | 追加一次 `session_summary` 上报 |
-| `plugin/src/hook-core.ts` `trySpawnDaemon` | 首次失败才拉起 | 不变（采集不应阻塞宿主） |
+宿主暴露的 hook 比现在用到的多。逐条对：
 
-三条硬约束：
+| hook | 签名里能拿到什么 | 现在 | 应该采集 | 上限 / 去重 |
+|---|---|---|---|---|
+| `chat.message` | `input.sessionID` `agent` `model{providerID,modelID}` `messageID` `variant`；`output.message` `parts` | 原文 + `session_id`/`agent` | 原文 + **模型身份**（`providerID/modelID`）+ `variant` | 8 KB；按 `session_id+message_id` 幂等 |
+| `session.prompt`（V2） | prompt 文本、会话信息 | 原文 | 同 `chat.message` | 同上 |
+| `tool.execute.before` | `tool` `sessionID` `callID`；`output.args` | **没用** | 只记内存：`callID → {tool, startedAt, args_hash}`，用于算耗时与去重 | 不落库 |
+| `tool.execute.after` | `tool` `sessionID` `callID` `args`；`output.{title, output, metadata}` | **成功分支直接 return**，只有失败上报 | **成功也发**：`type=tool`，`content` 用 `title` 或一行摘要，`status=ok`，带 `duration_ms`（before/after 配对）、`output_bytes`、`args_hash`；失败仍走 `/v1/tool-errors` 并补 `source_events` | 8 KB 摘要；`tool+args_hash` 10 s 内一次 |
+| `permission.ask` | `Permission`（类型）+ `output.status` | **没用** | `metadata.permission` + `decision=allow/deny`，挂到当前 run 的 step 上——**被拒绝的操作也是信息** | 仅状态，不落参数 |
+| `command.execute.before` | `command` `sessionID` `arguments` | **没用** | `type=message` + `metadata.kind=command`，区分「斜杠命令」与自然语言 | 8 KB |
+| `chat.params` | `model` `provider` `message`；`output.maxOutputTokens` | **没用** | 每个会话只记一次：模型、provider、输出上限（用于「哪个模型解决了什么」） | 1 条/会话 |
+| `experimental.compaction.autocontinue` / `session.compaction` | 会话边界 | 只注入上下文 | 触发一次 retro 汇总（L3），并关闭当前 run | 1 条/会话 |
+| `experimental.chat.messages.transform` | 全量消息列表 | 只注入 | **只在内存里读**，不采集：每请求都跑，落库会放大写 | 禁采 |
+| `shell.env` | `cwd` `sessionID` `callID`；`output.env` | **没用** | 只取 `cwd` 作为 project 线索；`env` 可能含密钥，**禁采** | 禁采 env 值 |
+
+一次工具调用的落库形态（示例）：
+
+```json
+{
+  "type": "tool",
+  "content": "bash: pnpm test → exit 0 (18 passed)",
+  "occurred_at": "2026-11-16T10:22:53Z",
+  "metadata": {
+    "tool": "bash",
+    "call_id": "call_01H...",
+    "status": "ok",
+    "duration_ms": 4213,
+    "output_bytes": 9421,
+    "args_hash": "9f2c...",
+    "title": "pnpm test",
+    "truncated": true,
+    "artifact_id": "art_7d1e..."
+  }
+}
+```
+
+三条硬约束（不变）：
 
 1. **失败开放**：任何采集调用超时/失败都不得影响宿主（现有 5 s 超时 + fail-open 已满足，扩展时保持）。
-2. **去抖**：同一 `tool + 参数哈希` 在 10 s 内只记一次；同一 run 内重复错误只加 `count`。
-3. **同步脱敏**：所有上报在插件侧先做一次 `redact`，daemon 侧 `admission` 再做一次（双保险，且 artifact 落盘前必须过第二遍——历史教训是密钥出现在 stderr 里）。
+2. **去抖 + 配对**：`tool.execute.before` 只在内存建表（`callID → startedAt`），`after` 消费后立即删除；未配对的条目 5 分钟后清理；同一 `tool + args_hash` 10 s 内只记一次。
+3. **同步脱敏**：插件侧先 `redact`，daemon 侧 `admission` 再一遍，artifact 落盘前第三遍——历史教训是密钥出现在 stderr 里。
 
 ## 6. 保留、消亡与体积
 
@@ -203,7 +239,7 @@ facts 50%  ·  episode 30%  ·  failures 20%
 
 ## 9. 兼容与迁移
 
-- **schema v2**：新增 4 张表 + `source_events` 5 列，全部 additive；旧库可直接 `migrate`。
+- **schema v2**：新增 3 张表（`runs` / `run_steps` / `artifacts`）+ `source_events` 4 列（`session_id` / `run_id` / `parent_event_id` / `bytes`），全部 additive；`type` 枚举直接复用，不动核心约束；旧库可直接 `migrate`。
 - **backfill**：一次性脚本为 29 条无 provenance 的 `tool_error` atom 补建 `source_events`（内容取 `evidence.span`，标记 `backfilled=true`）。
 - **能力协商**：`runtime.json` 增加 `capabilities: ["events.v2"]`，插件据此决定是否上报成功分支；旧 daemon 收到未知 `kind` 时应 400 而不是静默丢弃（便于发现版本错配）。
 - **开关**：`ZMEM_CAPTURE=tools|full|off`，默认 `tools`；`ZMEM_ARTIFACT_TTL`、`ZMEM_RAW_TTL` 可覆盖默认值。
