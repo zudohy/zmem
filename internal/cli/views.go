@@ -147,7 +147,26 @@ type searchHitJSON struct {
 }
 
 type searchResponse struct {
-	Hits []searchHitJSON `json:"hits"`
+	Hits     []searchHitJSON `json:"hits"`
+	Episodes []episodeJSON   `json:"episodes,omitempty"`
+}
+
+// episodeJSON is one run recalled through the process lane. It is only filled
+// when the caller explicitly asks for episodes.
+type episodeJSON struct {
+	RunID  string     `json:"run_id"`
+	Goal   string     `json:"goal"`
+	Status string     `json:"status"`
+	Steps  []stepJSON `json:"steps"`
+}
+
+// stepJSON is one step inside an episode.
+type stepJSON struct {
+	Seq     int64  `json:"seq"`
+	Kind    string `json:"kind"`
+	Tool    string `json:"tool,omitempty"`
+	Status  string `json:"status"`
+	Summary string `json:"summary"`
 }
 
 // daemonSearchHit matches the daemon's top-level search hit document before it
@@ -200,16 +219,17 @@ type doctorResponse struct {
 }
 
 type pruneResponse struct {
-	Expired           int      `json:"expired"`
-	Atoms             []string `json:"atoms"`
-	Purged            int      `json:"purged"`
-	PurgedAtoms       []string `json:"purged_atoms"`
-	JobsDeleted       int64    `json:"jobs_deleted"`
-	EmbeddingsDeleted int64    `json:"embeddings_deleted"`
-	DBBytesBefore     int64    `json:"db_bytes_before"`
-	DBBytesAfter      int64    `json:"db_bytes_after"`
-	Vacuumed          bool     `json:"vacuumed"`
-	VacuumError       string   `json:"vacuum_error,omitempty"`
+	Expired           int               `json:"expired"`
+	Atoms             []string          `json:"atoms"`
+	Purged            int               `json:"purged"`
+	PurgedAtoms       []string          `json:"purged_atoms"`
+	JobsDeleted       int64             `json:"jobs_deleted"`
+	EmbeddingsDeleted int64             `json:"embeddings_deleted"`
+	DBBytesBefore     int64             `json:"db_bytes_before"`
+	DBBytesAfter      int64             `json:"db_bytes_after"`
+	Vacuumed          bool              `json:"vacuumed"`
+	VacuumError       string            `json:"vacuum_error,omitempty"`
+	Capture           *capturePruneJSON `json:"capture,omitempty"`
 }
 
 type daemonStatusResponse struct {
@@ -355,4 +375,13 @@ func searchHitFromDaemon(hit daemonSearchHit) searchHitJSON {
 			Decay:     hit.Decay,
 		},
 	}
+}
+
+// capturePruneJSON mirrors the daemon's process-data prune counters.
+type capturePruneJSON struct {
+	Messages  int64 `json:"messages"`
+	Tools     int64 `json:"tools"`
+	Steps     int64 `json:"steps"`
+	Runs      int64 `json:"runs"`
+	Artifacts int64 `json:"artifacts"`
 }

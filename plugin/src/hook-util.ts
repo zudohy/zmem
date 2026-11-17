@@ -16,6 +16,10 @@ export const MAX_TOOL_ERROR_SUMMARY_CHARS = 500;
 export const MAX_TOOL_SUMMARY_CHARS = 512;
 // Tool starts are held only long enough to pair with the matching result.
 export const MAX_PENDING_TOOL_STARTS = 256;
+// Capture events buffered between flushes; the oldest is dropped on overflow.
+export const MAX_QUEUED_EVENTS = 256;
+export const QUEUE_FLUSH_INTERVAL_MS = 1000;
+export const QUEUE_FLUSH_BATCH = 32;
 
 const SEEN_LIMIT = 1_024;
 
@@ -87,6 +91,7 @@ export interface HookCore {
   injectContext(key: string, query: string): Promise<string | null>;
   compactingContext(sessionID: string): Promise<string | null>;
   reportToolError(input: ToolErrorCaptureInput): void;
+  queueStats(): { pending: number; dropped: number };
   flush(): Promise<void>;
 }
 

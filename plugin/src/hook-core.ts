@@ -5,6 +5,9 @@ import {
   CONTEXT_BUDGET_MS,
   MAX_TOOL_ERROR_CHARS,
   MAX_PENDING_TOOL_STARTS,
+  MAX_QUEUED_EVENTS,
+  QUEUE_FLUSH_BATCH,
+  QUEUE_FLUSH_INTERVAL_MS,
   MAX_TOOL_SUMMARY_CHARS,
   captureKey,
   createTaskTracker,
@@ -36,6 +39,49 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
   const now = deps.now ?? Date.now;
   // callID -> start time, so a result can carry its duration.
   const toolStarts = new Map<string, { tool: string; startedAt: number }>();
+  // Low-priority capture queue: prompts stay synchronous, tool results and
+  // decisions are batched so a burst cannot stall the host.
+  const queue: Array<() => Promise<unknown>> = [];
+  let queueDropped = 0;
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function drainQueue(): Promise<void> {
+    if (flushTimer !== undefined) {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+    }
+    const batch = queue.splice(0, QUEUE_FLUSH_BATCH);
+    return Promise.all(
+      batch.map(async (send) => {
+        try {
+          await send();
+        } catch (error) {
+          noteFailure(error);
+        }
+      }),
+    ).then(() => {
+      if (queue.length > 0) scheduleFlush();
+    });
+  }
+
+  function scheduleFlush(): void {
+    if (flushTimer !== undefined) return;
+    const handle = setTimeout(() => {
+      flushTimer = undefined;
+      void drainQueue();
+    }, QUEUE_FLUSH_INTERVAL_MS) as unknown as { unref?: () => void };
+    if (typeof handle.unref === "function") handle.unref();
+    flushTimer = handle as unknown as ReturnType<typeof setTimeout>;
+  }
+
+  function enqueue(send: () => Promise<unknown>): void {
+    if (queue.length >= MAX_QUEUED_EVENTS) {
+      queue.shift();
+      queueDropped += 1;
+    }
+    queue.push(send);
+    scheduleFlush();
+  }
 
   function toolStartKey(input: ToolStartInput): string {
     const callID = input.callID?.trim();
@@ -145,16 +191,10 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
         if (input.permission) metadata.permission = input.permission;
         if (isCommand && input.command) metadata.command = input.command.slice(0, 200);
 
-        const task = (async () => {
-          try {
-            await client.event({ content: text, type: "api", metadata, extract: false });
-            hookTrace({ kind: "decision", decision_kind: input.kind, text_length: text.length });
-          } catch (error) {
-            noteFailure(error);
-            hookTrace({ kind: "decision", decision_kind: input.kind, error: errorCode(error) });
-          }
-        })();
-        tracker.track(task);
+        enqueue(async () => {
+          await client.event({ content: text, type: "api", metadata, extract: false });
+          hookTrace({ kind: "decision", decision_kind: input.kind, text_length: text.length });
+        });
       } catch {
         return;
       }
@@ -184,21 +224,15 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
           metadata.output_bytes = String(input.outputBytes);
         }
 
-        const task = (async () => {
-          try {
-            await client.event({
-              content: summary,
-              type: "tool",
-              metadata,
-              extract: false,
-            });
-            hookTrace({ kind: "tool-result", tool, duration_ms: durationMs });
-          } catch (error) {
-            noteFailure(error);
-            hookTrace({ kind: "tool-result", tool, error: errorCode(error) });
-          }
-        })();
-        tracker.track(task);
+        enqueue(async () => {
+          await client.event({
+            content: summary,
+            type: "tool",
+            metadata,
+            extract: false,
+          });
+          hookTrace({ kind: "tool-result", tool, duration_ms: durationMs });
+        });
       } catch {
         return;
       }
@@ -333,6 +367,14 @@ export function createHookCore(deps: HookDeps = {}): HookCore {
       }
     },
 
-    flush: () => tracker.flush(),
+    queueStats: () => ({ pending: queue.length, dropped: queueDropped }),
+
+    flush: async () => {
+      await drainQueue();
+      await tracker.flush();
+      if (queueDropped > 0) {
+        hookTrace({ kind: "queue", dropped: queueDropped, pending: queue.length });
+      }
+    },
   };
 }

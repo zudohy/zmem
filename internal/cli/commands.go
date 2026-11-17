@@ -98,7 +98,7 @@ func cmdAdd(a *app, args []string) error {
 // cmdSearch runs hybrid retrieval plus decay, or POST /v1/search when a daemon
 // is healthy.
 func cmdSearch(a *app, args []string) error {
-	positionals, values, _, err := parseCommandArgs(args, map[string]bool{"limit": true}, nil)
+	positionals, values, flags, err := parseCommandArgs(args, map[string]bool{"limit": true}, map[string]bool{"episodes": true})
 	if err != nil {
 		return err
 	}
@@ -122,6 +122,7 @@ func cmdSearch(a *app, args []string) error {
 
 	if mode.http != nil {
 		var response daemonSearchResponse
+		_ = flags
 		if err := mode.http.doJSON("POST", "/v1/search", struct {
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
@@ -132,7 +133,16 @@ func cmdSearch(a *app, args []string) error {
 		for _, hit := range response.Hits {
 			hits = append(hits, searchHitFromDaemon(hit))
 		}
-		return a.respond(searchResponse{Hits: hits}, func(w io.Writer) { printSearchResult(w, hits) })
+		episodes := []episodeJSON(nil)
+		if flags["episodes"] {
+			episodes = collectEpisodes(mode, query, 2)
+		}
+		return a.respond(searchResponse{Hits: hits, Episodes: episodes}, func(w io.Writer) {
+			printSearchResult(w, hits)
+			if flags["episodes"] {
+				printEpisodes(w, episodes)
+			}
+		})
 	}
 
 	ctx := context.Background()
@@ -718,6 +728,21 @@ func printSearchResult(w io.Writer, hits []searchHitJSON) {
 	}
 	for _, hit := range hits {
 		fmt.Fprintf(w, "%.6f\t%s\t%s\n", hit.Score, hit.ID, hit.Text)
+	}
+}
+
+// printEpisodes renders the explicitly requested process lane.
+func printEpisodes(w io.Writer, episodes []episodeJSON) {
+	if len(episodes) == 0 {
+		fmt.Fprintln(w, "no matching episodes")
+		return
+	}
+	for _, episode := range episodes {
+		fmt.Fprintf(w, "\nrun %s  %s  %s\n", episode.RunID, episode.Status, episode.Goal)
+		for _, step := range episode.Steps {
+			fmt.Fprintf(w, "  [%d] %-8s %-8s %-6s %s\n",
+				step.Seq, step.Kind, step.Tool, step.Status, step.Summary)
+		}
 	}
 }
 

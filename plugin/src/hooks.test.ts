@@ -518,7 +518,7 @@ describe("V2 runtime hooks", () => {
     const { context, callbacks } = fakeV2();
     const { client, calls } = fakeClient();
     const tracker = createTaskTracker();
-    await registerMemoryHooksV2(context, { client, tracker, now: () => 1000 });
+    const registration = await registerMemoryHooksV2(context, { client, tracker, now: () => 1000 });
 
     callbacks.get("tool.execute.before")!({
       sessionID: "s1",
@@ -532,7 +532,7 @@ describe("V2 runtime hooks", () => {
       title: "pnpm test",
       output: "18 passed",
     });
-    await tracker.flush();
+    await registration.flush();
 
     const event = calls.events.find((entry) => entry.type === "tool");
     expect(event).toBeDefined();

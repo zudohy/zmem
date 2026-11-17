@@ -157,6 +157,87 @@ func cmdRunsShow(a *app, args []string) error {
 	return a.respond(response, func(w io.Writer) { printRun(w, response.Run, converted) })
 }
 
+// collectEpisodes is the explicit process lane: it scans recent runs for goals
+// that share a query term and returns at most limit of them with their steps.
+// Ordinary search never reaches this path.
+func collectEpisodes(mode *dataMode, query string, limit int) []episodeJSON {
+	ctx := context.Background()
+	terms := make([]string, 0, 4)
+	for _, field := range strings.Fields(strings.ToLower(query)) {
+		if len(field) > 2 {
+			terms = append(terms, field)
+		}
+	}
+	if len(terms) == 0 {
+		return nil
+	}
+	matches := func(goal string) bool {
+		lower := strings.ToLower(goal)
+		for _, term := range terms {
+			if strings.Contains(lower, term) {
+				return true
+			}
+		}
+		return false
+	}
+
+	var (
+		runs    []runJSON
+		stepsOf func(string) []runStepJSON
+	)
+	if mode.http != nil {
+		var list runsListResponse
+		if err := mode.http.doJSON("GET", "/v1/runs?limit=20", nil, &list); err != nil {
+			return nil
+		}
+		runs = list.Runs
+		stepsOf = func(id string) []runStepJSON {
+			var detail runsShowResponse
+			if err := mode.http.doJSON("GET", "/v1/runs/"+id, nil, &detail); err != nil {
+				return nil
+			}
+			return detail.Steps
+		}
+	} else {
+		stored, err := mode.store.ListRuns(ctx, store.RunFilter{Limit: 20})
+		if err != nil {
+			return nil
+		}
+		for _, run := range stored {
+			runs = append(runs, runJSONOf(run))
+		}
+		stepsOf = func(id string) []runStepJSON {
+			steps, err := mode.store.ListRunSteps(ctx, id)
+			if err != nil {
+				return nil
+			}
+			out := make([]runStepJSON, 0, len(steps))
+			for _, step := range steps {
+				out = append(out, runStepJSONOf(step))
+			}
+			return out
+		}
+	}
+
+	episodes := make([]episodeJSON, 0, limit)
+	for _, run := range runs {
+		if !matches(run.Goal) {
+			continue
+		}
+		episode := episodeJSON{RunID: run.ID, Goal: run.Goal, Status: run.Status}
+		for _, step := range stepsOf(run.ID) {
+			episode.Steps = append(episode.Steps, stepJSON{
+				Seq: step.Seq, Kind: step.Kind, Tool: step.Tool, Status: step.Status, Summary: step.Summary,
+			})
+		}
+		episodes = append(episodes, episode)
+		if len(episodes) >= limit {
+			break
+		}
+	}
+	return episodes
+}
+
 func runJSONOf(run domain.Run) runJSON {
 	return runJSON{
 		ID:            run.ID,

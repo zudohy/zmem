@@ -29,6 +29,8 @@ export interface V2SessionHookContext {
 export interface V2HookRegistration {
   registered: string[];
   unavailable: string[];
+  /** flush drains the capture queue; used by tests and shutdown paths. */
+  flush: () => Promise<void>;
 }
 
 function stringField(value: unknown): string {
@@ -159,7 +161,7 @@ export async function registerMemoryHooksV2(
   if (!session || typeof session.hook !== "function") {
     unavailable.push("session");
     pluginTrace("session_unavailable");
-    return { registered, unavailable };
+    return { registered, unavailable, flush: core.flush };
   }
   const sessionHook = session.hook.bind(session);
 
@@ -271,7 +273,7 @@ export async function registerMemoryHooksV2(
   const tool = context.tool;
   if (!tool || typeof tool.hook !== "function") {
     unavailable.push("tool.execute.after");
-    return { registered, unavailable };
+    return { registered, unavailable, flush: core.flush };
   }
 
   try {
@@ -320,5 +322,5 @@ export async function registerMemoryHooksV2(
     unavailable.push("tool.execute.after");
   }
 
-  return { registered, unavailable };
+  return { registered, unavailable, flush: core.flush };
 }
