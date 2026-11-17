@@ -12,6 +12,7 @@
   const KIND_ORDER = ["fact", "preference", "decision", "task", "event", "note"];
   const STATUS_ORDER = ["active", "superseded", "expired", "deleted", "candidate"];
   const PAGE_COPY = {
+    runs: ["过程", "每次会话的 run 与工具步骤，只在过程页查看。"],
     overview: ["总览", "安静地查看你的 Agent 记住了什么。"],
     memories: ["记忆", "浏览并检查存储中的每一个原子。"],
     graph: ["主题分布", "按主主题查看记忆的时间分布和活跃度。"],
@@ -30,6 +31,8 @@
     graphCategory: "all",
     graphKind: "all",
     selectedId: null,
+    runs: [],
+    selectedRun: null,
     graphSimulation: null,
     graphChart: null,
   };
@@ -53,6 +56,12 @@
         event.preventDefault();
         setView(button.dataset.view);
       });
+    });
+
+    $("#runs-list").addEventListener("click", (event) => {
+      const row = event.target.closest("[data-run-id]");
+      if (!row) return;
+      loadRunDetail(row.dataset.runId);
     });
 
     $("#theme-toggle").addEventListener("click", () => {
@@ -661,9 +670,117 @@
     $$(".nav-item").forEach((item) => item.classList.toggle("is-active", item.dataset.view === view));
     $("#page-title").textContent = PAGE_COPY[view][0];
     $("#page-subtitle").textContent = PAGE_COPY[view][1];
+    if (view === "runs") {
+      loadRuns();
+    }
     if (view === "graph") {
       window.requestAnimationFrame(renderGraph);
     }
+  }
+
+  const RUN_STATUS_LABELS = {
+    open: "进行中",
+    done: "已完成",
+    failed: "失败",
+    abandoned: "已放弃",
+  };
+
+  function runEscape(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  async function loadRuns() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/runs?limit=50");
+      if (!response.ok) throw new Error("runs " + response.status);
+      const payload = await response.json();
+      state.runs = Array.isArray(payload.runs) ? payload.runs : [];
+      const keep = state.runs.some(function (run) { return run.id === state.selectedRun; });
+      renderRuns();
+      if (state.runs.length > 0) {
+        await loadRunDetail(keep ? state.selectedRun : state.runs[0].id);
+      }
+    } catch (error) {
+      $("#runs-list").innerHTML =
+        '<p class="empty-state">无法加载过程数据：' + runEscape(error.message || error) + "</p>";
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderRuns() {
+    const list = $("#runs-list");
+    if (!list) return;
+    if (!state.runs.length) {
+      list.innerHTML =
+        '<p class="empty-state">还没有记录到 run。重启 OpenCode 后发一句话或执行一次工具即可。</p>';
+      return;
+    }
+    list.innerHTML = state.runs
+      .map(function (run) {
+        const status = RUN_STATUS_LABELS[run.status] || run.status;
+        const closed = run.closed_by ? " · " + run.closed_by : "";
+        const vcs = run.vcs_ref ? run.vcs_ref : "";
+        const active = run.id === state.selectedRun ? " is-active" : "";
+        return (
+          '<button class="run-row' + active + '" data-run-id="' + run.id + '">' +
+          '<span class="run-status">' + runEscape(status + closed) + "</span>" +
+          '<span class="run-goal">' + runEscape(run.goal || "(empty)") + "</span>" +
+          '<span class="run-meta">' + runEscape(vcs) + "</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadRunDetail(id) {
+    if (!id) return;
+    state.selectedRun = id;
+    renderRuns();
+    const detail = $("#runs-detail");
+    detail.innerHTML = '<p class="empty-state">加载中…</p>';
+    try {
+      const response = await fetch("/api/runs/" + encodeURIComponent(id));
+      if (!response.ok) throw new Error("run " + response.status);
+      const payload = await response.json();
+      renderRunDetail(payload);
+    } catch (error) {
+      detail.innerHTML =
+        '<p class="empty-state">加载失败：' + runEscape(error.message || error) + "</p>";
+    }
+  }
+
+  function renderRunDetail(payload) {
+    const detail = $("#runs-detail");
+    const run = payload.run || {};
+    const steps = Array.isArray(payload.steps) ? payload.steps : [];
+    const rows = steps
+      .map(function (step) {
+        const tool = step.tool ? " · " + step.tool : "";
+        return (
+          '<li class="step-row">' +
+          '<span class="step-seq">#' + step.seq + "</span>" +
+          '<span class="step-kind">' + runEscape(step.kind + tool) + "</span>" +
+          '<span class="step-status step-' + runEscape(step.status) + '">' +
+          runEscape(step.status) + "</span>" +
+          '<span class="step-summary">' + runEscape(step.summary) + "</span>" +
+          "</li>"
+        );
+      })
+      .join("");
+    detail.innerHTML =
+      '<header class="run-header"><code>' + runEscape(run.id) + "</code></header>" +
+      '<p class="run-detail-goal">' + runEscape(run.goal || "(empty)") + "</p>" +
+      '<p class="run-detail-meta">status ' + runEscape(run.status || "-") +
+      " · closed_by " + runEscape(run.closed_by || "-") +
+      " · " + runEscape(run.vcs_ref || "-") + "</p>" +
+      (steps.length
+        ? '<ol class="step-list">' + rows + "</ol>"
+        : '<p class="empty-state">这个 run 还没有步骤。</p>');
   }
 
   function setDaemonState(online) {
