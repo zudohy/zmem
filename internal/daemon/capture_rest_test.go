@@ -258,6 +258,57 @@ FROM source_events WHERE run_id IN (SELECT id FROM runs WHERE session_id = 'sess
 		}
 	})
 
+	t.Run("event detail returns the body and hides other agents", func(t *testing.T) {
+		status, _, resp := client.do(http.MethodPost, "/v1/events", requestOptions{
+			token: testTokenA,
+			jsonBody: map[string]any{
+				"content":    "bash(short): exit 0",
+				"type":       "tool",
+				"session_id": "sess-detail",
+				"body":       "hello\nworld",
+				"metadata":   map[string]string{"tool": "bash", "call_id": "detail-1", "status": "ok", "exit_code": "0"},
+			},
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("POST /v1/events status = %d (body %s)", status, resp)
+		}
+		var created struct {
+			Event struct {
+				ID string `json:"id"`
+			} `json:"event"`
+		}
+		if err := json.Unmarshal(resp, &created); err != nil {
+			t.Fatalf("decode created event: %v", err)
+		}
+
+		status, _, detail := client.do(http.MethodGet, "/v1/events/"+created.Event.ID, requestOptions{token: testTokenA})
+		if status != http.StatusOK {
+			t.Fatalf("GET event status = %d (body %s)", status, detail)
+		}
+		var doc struct {
+			Event struct {
+				Body          string `json:"body"`
+				BodyBytes     int64  `json:"body_bytes"`
+				BodyTruncated bool   `json:"body_truncated"`
+				LegacyBody    bool   `json:"legacy_body"`
+			} `json:"event"`
+		}
+		if err := json.Unmarshal(detail, &doc); err != nil {
+			t.Fatalf("decode event detail: %v", err)
+		}
+		if doc.Event.Body != "hello\nworld" {
+			t.Fatalf("body = %q, want the stored payload", doc.Event.Body)
+		}
+		if doc.Event.BodyTruncated || doc.Event.LegacyBody {
+			t.Fatalf("short body flags = truncated %t legacy %t, want both false",
+				doc.Event.BodyTruncated, doc.Event.LegacyBody)
+		}
+
+		if status, _, other := client.do(http.MethodGet, "/v1/events/"+created.Event.ID, requestOptions{token: testTokenB}); status != http.StatusNotFound {
+			t.Fatalf("cross-agent GET status = %d, want 404 (body %s)", status, other)
+		}
+	})
+
 	t.Run("duplicate tool event is idempotent", func(t *testing.T) {
 		body := map[string]any{
 			"content":     "bash(echo dup): exit 0",

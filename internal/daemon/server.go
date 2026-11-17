@@ -286,6 +286,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 			return
 		}
 		s.handleShareDelete(w, r, agent)
+	case len(r.URL.Path) > len("/v1/events/") && r.URL.Path[:len("/v1/events/")] == "/v1/events/":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		s.handleEventGet(w, r, agent)
 	case r.URL.Path == "/v1/runs":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)

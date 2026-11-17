@@ -289,7 +289,9 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 		writeError(w, http.StatusBadRequest, "invalid_content", "content must not be empty")
 		return
 	}
-	atomText := truncateRunes(redacted, domain.MaxTextLength)
+	// The atom only needs the failure pattern, not the whole payload; the full
+	// bounded body stays on the source event.
+	atomText := truncateRunes(redacted, maxToolErrorAtomRunes)
 
 	now := s.currentTime()
 
@@ -383,6 +385,9 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 }
 
 const maxToolErrorBodyRunes = 32_000
+
+// maxToolErrorAtomRunes bounds the aggregated note text.
+const maxToolErrorAtomRunes = 600
 
 // firstNonEmpty returns the first non-blank value.
 func firstNonEmpty(values ...string) string {
