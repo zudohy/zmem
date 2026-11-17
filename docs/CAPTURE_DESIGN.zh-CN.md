@@ -431,3 +431,37 @@ run_steps      ≈ 40
 1. **注入不带过程**：`context` 注入路径断言 `episodes=false`，加一条测试防止被改回 true。
 2. **提示词不被工具事件挤掉**：队列分级 + 溢出只丢工具事件；`dropped` 指标按类型分开计数。
 3. **旧插件可用**：缺少 `occurred_at` / 新 `type` 时，daemon 按 `recorded_at` 兜底并 200；`capabilities` 只用于决定是否下发新能力，不作为硬门槛。
+
+## 17. 结论：采集面基本对，atom 化策略要改
+
+**判定**：采/不采的**清单**接近最优（9 类该采、4 类该弃，全部有业界对照）；真正的问题在**"采完之后谁变成常驻 atom"**——这是唯一会让主索引持续膨胀的环节。
+
+### 17.1 必须修正的六处
+
+| # | 当前写法 | 问题（量化） | 改为 |
+|---|---|---|---|
+| O1 | assistant 摘要落成永久 atom | 10 条/会话 × 5 会话 = **50 条/天 ≈ 1.8 万/年**，比"用户事实"（75/天）还多，主索引被摘要淹没 | **不落 atom**：assistant 只在生成 retro 时按需读取（`transcript_ref`），摘要本身不入库 |
+| O2 | retro 按 run（每个 prompt 一个）生成，TTL 永久 | 5 个/会话 × 5 = **25 条/天 ≈ 9 千/年**，且都是永久 | **会话级 retro**（1 条/会话 = 5/天）；只有 `status=failed` 的 run 才额外生成 run 级 retro |
+| O3 | `ZMEM_TOOL_ATOMS=off` 与"失败聚合（`occurrence_count`）"自相矛盾 | 关掉 atom 就没有可聚合的载体，同一错误永远散落在 `run_steps` 里 | **失败摘要单独成 atom**（`kind=note`、**不进主 FTS**、按 `normalized_error` 聚合），由 failures lane 检索 |
+| O4 | artifact TTL 90 天（与 step 对齐） | 90 天 × 3.6k 文件 ≈ 72 MB，而实际复用在 7 天内完成 | artifact **30 天** + `artifact_expired` 标记；step 仍 90 天 |
+| O5 | 工具参数统一截断 512 字符 | 长命令/长路径会被截掉关键部分（OpenHands 是按工具类型取字段） | **按工具类型结构化抽取**：`bash → command`、`read/edit → path (+diff_stat)`、其余 → 512 字符摘要兜底 |
+| O6 | 无版本上下文 | "这次改动基于哪个提交"无法回答；coding agent 场景刚需 | `runs` 增 `vcs_ref`（`git rev-parse HEAD` + branch），run 开始时采样一次 |
+
+### 17.2 一处删减
+
+- **删掉 P2 的 `file_read` 字段**：读文件的路径已经在对应 `tool` 事件的参数摘要里，再开一个字段是重复（OpenHands 有 `FileReadAction` 是因为它自己就是执行器；zmem 只是观察者）。
+
+### 17.3 修正后的容量（同一口径重算）
+
+| 方案 | atom/天 | atom/年 | 主索引构成 |
+|---|---|---|---|
+| 修正前 | 15 + 50 + 25 = **90** | ~33k | 事实 50% · assistant 摘要 33% · retro 17% |
+| 修正后 | 15 + 0 + 5 = **20** | ~7.3k | 事实 75% · retro 25% |
+
+主索引体积从约 20 MB/年 降到约 5 MB/年，且"用户事实"占绝对多数——这才是"检索速度不被日志拖累"的实质，而不是靠 TTL 清理。
+
+### 17.4 仍然维持不变的判断
+
+- **不采**：assistant 原文（用 `transcript_ref`）、全量消息（宿主职责）、env 值（没人采）、token 流/二进制/回放（宿主职责）。
+- **不采**的四类与成熟项目一致，不需要再讨论。
+- `decay.go`、RFM/BM25 融合、注入的 `episodes=false` 红线，均不受本轮修正影响。
