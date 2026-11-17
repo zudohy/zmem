@@ -69,6 +69,48 @@ source_events  metadata  只有 source/session_id/message_id/agent/project/extra
 2. **LangMem 的 hot path / background 双信道**对应 zmem 已有的 `zmem_add` 与 prompt 自动采集——这条已经对了，需要补的是"过程"这一层。
 3. **mem0 的 `includes/excludes`** 说明"抽取范围"应该是配置，而不是硬编码规则。
 
+### 3.1 hook 分类学：三个成熟项目怎么定义"该挂哪些点"
+
+**① Claude Code hooks —— 按节奏分三层，而不是平铺一张表**
+
+| 节奏 | 事件 | 给的数据 |
+|---|---|---|
+| 每会话 | `SessionStart`（`source`: startup/resume/clear/compact/fork）· `SessionEnd` | `session_id` `cwd` `model` `agent_type` |
+| 每轮 | `UserPromptSubmit` · `Stop`（含 `last_assistant_message`）· `StopFailure` | `prompt_id` `transcript_path` |
+| 每次工具调用 | `PreToolUse` · `PostToolUse` · `PostToolUseFailure` · `PostToolBatch` | `tool_name` `tool_input` `tool_use_id` |
+| 横切 | `PermissionRequest`/`PermissionDenied` · `PreCompact`/`PostCompact` · `SubagentStart`/`Stop` · `TaskCreated`/`Completed` | `permission_mode` `agent_id` `agent_type` |
+
+三个可直接抄的点：
+
+- 公共字段里 **`prompt_id`** 与 OTel 的 `prompt.id` 对齐，一个 prompt 串起它触发的所有事件——这就是 zmem 缺的 `run_id`。
+- **成功与失败是两个事件**（`PostToolUse` / `PostToolUseFailure`），不是在一个 after 里判断，避免"成功路径被 return 掉"这类问题重演。
+- **`transcript_path` 明确是异步滞后的引用**，官方注释说它可能还没包含当前轮——即"原文归档靠引用，不靠内联"。
+
+**② OpenHands —— action / observation 成对，metadata 是一等公民**
+
+- 事件流是成对出现的：`CmdRunAction` ↔ `CmdOutputObservation`、`FileEditAction` ↔ `FileEditObservation`、`BrowseURLAction` ↔ `BrowserOutputObservation`、`MCPAction` ↔ `MCPObservation`；另有 `AgentFinishAction`、`AgentRejectAction`、`AgentThinkAction`、`RecallAction`、`LoopRecoveryAction`、`UserRejectObservation`、`AgentCondensationObservation`（压缩）。
+- `CmdOutputMetadata` 固定带 `exit_code`、`pid`、`username`、`hostname`、**`working_dir`**、`py_interpreter_path`——执行上下文不是可选项。
+- `MAX_CMD_OUTPUT_SIZE = 30000`，从**中间**截断并插入显式标记；`hidden=True` 的命令**完全不进事件流**（敏感命令有专门的逃生门）。
+- `success/error` 由 `exit_code` 派生，不靠异常判断。
+
+**③ OpenTelemetry GenAI semconv —— 字段名别自造**
+
+`gen_ai.execute_tool` span 的必需/建议属性：`gen_ai.operation.name`、`gen_ai.tool.name`、`gen_ai.tool.call.id`、`gen_ai.tool.type`、`error.type`、`gen_ai.agent.name`、`gen_ai.conversation.id`；而 **`gen_ai.tool.call.arguments` 与 `.result` 明确标为 Opt-In**——标准本身就把"参数与结果默认不记"写成默认值。
+
+**照抄到 zmem 的映射**
+
+| zmem 落点 | 抄什么 | 具体字段 |
+|---|---|---|
+| `chat.message` / `session.prompt` | Claude Code 的每轮层 | `prompt_id`（新建）、`session_id`、`cwd`、`model` |
+| `tool.execute.after` | Claude Code 成功/失败分离 + OpenHands metadata | `status`（由 `exit_code`/异常派生）、`exit_code`、`duration_ms`、`output_bytes`、`truncated`、`artifact_id` |
+| `tool.execute.before` | OpenHands 成对事件 | 只在内存记 `callID → startedAt/args_hash` |
+| `permission.ask` | Claude Code `PermissionDenied` | `permission_mode`、`decision` |
+| compaction | Claude Code `PreCompact/PostCompact` | `compaction_reason`、`tokens_before` |
+| 子代理（若宿主暴露） | `SubagentStart/Stop` | 嵌套 run：`parent_run_id` |
+| metadata 键名 | OTel semconv | `tool.name`、`tool.call.id`、`operation.name`、`conversation.id`、`error.type` |
+
+**明确不抄**：Claude Code 的 30+ 事件（zmem 是记忆库，不是 hook 总线，只挑 6 个点）；OpenHands 的全量事件流 + 沙箱回放（那是执行环境，不是记忆）；`transcript_path` 式的全量原文归档（zmem 已有 `source_events`，再加就是重复）。
+
 ## 4. 设计：四层采集模型
 
 ```
