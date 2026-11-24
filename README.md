@@ -69,11 +69,18 @@ only reads: no write path is exposed.
 | --- | --- |
 | ![inspector graph](docs/ui/03-graph.png) | ![inspector runs](docs/ui/04-runs.png) |
 
-The **Runs** tab is read-only process data: each row is one prompt's trajectory, and the right pane lists its tool steps.
+| Run body | Run steps |
+| --- | --- |
+| ![run result body](docs/ui/05-run-body.png) | ![run steps](docs/ui/05b-run-steps.png) |
+
+The **Runs** tab is read-only process data: each row is one prompt's trajectory, and the right pane lists its tool steps. Step rows are clickable and load the captured result body: oversized tool output is stored truncated (head and tail kept) with the original byte count flagged next to the event id.
 
 The screenshots come from a throwaway copy of a real store: account-related atoms
 were removed before capture, and no credentials or account identifiers appear in
-them. The copy was deleted afterwards.
+them. The copy was deleted afterwards. The last pair was captured on 2026-11-24
+against the live local daemon while verifying result-body capture with synthetic
+probe commands (`echo`, a multi-thousand-line output, a failing `go test`), and
+contains no account identifiers either.
 
 ## Status
 
