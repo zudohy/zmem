@@ -28,7 +28,7 @@ Read side: FTS5 BM25, entity/graph lane, RRF fusion, query-time decay, and conte
 - Do not reintroduce the write mutex for FTS/entity reads.
 - Do not render untrusted text as a bare bullet/instruction or omit the fence.
 - Do not inject context more than once per request/session key.
-- Do not mutate atoms, events, or access stats from a read path.
+- Do not mutate atoms, events, or access stats from a read path. The one sanctioned exception is the daemon's async `noteAccess` (access_record.go), which records retrieval hits off the response path; anything synchronous is still forbidden.
 - Do not build SQL with client strings; use placeholders and fixed identifiers.
 - Do not assume the daemon's 1,000-candidate pool is tenant-scoped: the daemon filters visibility after retrieval; large multi-tenant stores can starve results (known non-blocking note).
 - Do not add fixed sleeps or wall-clock dependence to tests.

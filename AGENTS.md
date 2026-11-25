@@ -7,6 +7,8 @@
 ## OVERVIEW
 `zmem` is a local-first memory service for coding agents: one Go binary `zmem` carries the CLI, loopback/TLS daemon, REST API, MCP stdio bridge, write pipeline, retrieval, and SQLite store. The companion Bun/TypeScript plugin in `plugin/` adds OpenCode tools and capture/injection hooks. There is no second service runtime and no Postgres, Neo4j, Redis, Docker, telemetry, or cloud sync.
 
+**Project principles** (precise capture, complete memory, fast retrieval, strong portability) live in `README.md` §Project Principles; the v2 target architecture and its gap backlog live in `docs/ARCHITECTURE_V2.zh-CN.md` and `docs/issues-table.html`. When this file and the v2 design disagree, the v2 design wins and this file should be regenerated.
+
 ## STRUCTURE
 ```
 zmem/
@@ -42,7 +44,7 @@ zmem/
 | REST routes / middleware | `internal/daemon/server.go` | `Handler` -> `serveHTTP` -> `route`; auth + spoof check first |
 | Endpoint handlers | `internal/daemon/handlers.go`, `pipeline_handlers.go`, `context_handlers.go`, `tenancy_handlers.go` | write endpoints go through `submitWrite` |
 | Auth / operator boundary | `internal/daemon/auth.go`, `access.go` | identity comes from bearer token only |
-| Schema / migrations | `internal/store/migrate.go`, `internal/store/migrations/001_init.sql` | schema version is `store.SchemaVersion` = 1 |
+| Schema / migrations | `internal/store/migrate.go`, `internal/store/migrations/001_init.sql`…`008_backfill_event_fields.sql` | schema version is `store.SchemaVersion` = 8; token changes bump `ftsTokenVersion` in `store.go` so the FTS projection self-rebuilds |
 | Write path | `internal/pipeline/admission.go` -> `atomizer.go` -> `normalize.go` -> `validate.go` -> `commit.go` | redaction happens before persistence |
 | Read / context path | `internal/retrieval/fts.go`, `entity.go`, `fusion.go`, `decay.go`, `context.go` | FTS + entity -> RRF -> decay -> budget/fence |
 | Lifecycle / prune / reextract | `internal/lifecycle/lifecycle.go`, `internal/store/prune.go` | soft status changes; events retained |

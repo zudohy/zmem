@@ -8,6 +8,38 @@ Postgres, Neo4j, or Redis dependency.
 
 Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
 
+## Project Principles
+
+Four principles drive every design decision and every change in this
+repository. They state the commitment; the measured gap between the
+commitment and the current code is tracked openly in
+[`docs/issues-table.html`](docs/issues-table.html) (48 findings), with the
+full analysis and comparison against mature memory systems in
+[`docs/ANALYSIS.zh-CN.md`](docs/ANALYSIS.zh-CN.md).
+
+1. **Precise capture and extraction** — memory is distilled, never scraped.
+   Quality gates reject mojibake and error-pattern text before extraction;
+   redaction must never corrupt code; extraction changes ship with
+   regression evaluations; extraction volume is cost-controlled.
+2. **Complete memory** — the event layer is complete or honestly lossy.
+   Both sides of a conversation are captured; relation fields (`session_id`,
+   `occurred_at`) are populated, not parked in metadata JSON; daemon
+   outages never silently drop events; contradictions are resolved, not
+   co-stored forever; the raw layer stays reachable (searchable and
+   re-extractable), never "stored but unretrievable".
+3. **Fast, convenient retrieval** — identifier-aware tokenization
+   (camelCase/snake_case), multi-signal recall (lexical + entity +
+   semantic) with reranking, provenance-carrying injection so the model can
+   tell old facts from new, and rich filters (kind, time, trust).
+4. **Strong portability** — one static binary with zero service
+   dependencies; export/import never destroys data (merge-capable, not
+   replace-only); version compatibility between binary and plugin is
+   explicit; capture logic stays decoupled from any single host.
+
+A change that advances one principle while quietly violating another is
+not done. Trade-offs must be written down where future contributors will
+find them.
+
 ## Architecture
 
 ![zmem 架构图](docs/zmem-architecture.svg)

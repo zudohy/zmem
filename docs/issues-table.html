@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem 全量问题清单 · 2026-11</title>
+<style>
+  :root { --p0:#c62828; --p1:#e65100; --p2:#9a6b00; --p3:#546e7a; --line:#d5d5d5; --zebra:#f6f8fa; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI","Microsoft YaHei",system-ui,sans-serif; margin:0; color:#1e1e1e; }
+  main { max-width:1500px; margin:0 auto; padding:26px 20px 60px; }
+  h1 { font-size:23px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:18px; }
+  h2 { font-size:16px; margin:26px 0 8px; border-left:4px solid #c62828; padding-left:8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+  thead th { background:#263238; color:#fff; white-space:nowrap; position:sticky; top:0; }
+  tbody tr:nth-child(even){ background:var(--zebra); }
+  .id { white-space:nowrap; font-weight:600; }
+  .sev { font-weight:700; white-space:nowrap; }
+  .P0 { color:var(--p0);} .P1 { color:var(--p1);} .P2 { color:var(--p2);} .P3 { color:var(--p3);}
+  .tag { display:inline-block; font-size:11px; padding:0 5px; border-radius:3px; margin-right:3px; white-space:nowrap; }
+  .gap { background:#fdecea; color:#b71c1c; }
+  .bug { background:#fff3e0; color:#e65100; }
+  .debt { background:#f5f5f5; color:#616161; }
+  .trade { background:#e8f0fe; color:#1a3a6b; }
+  .found { background:#e6f4ea; color:#1e7e34; }
+  .doc { background:#eceff1; color:#455a64; }
+  .guess { background:#fff8e1; color:#8d6e00; }
+  code { background:#eee; padding:0 3px; border-radius:3px; font-size:11.5px; }
+  .fix li { margin:3px 0; }
+  .legend { font-size:12.5px; color:#555; }
+</style>
+</head>
+<body>
+<main>
+<h1>zmem 全量问题清单</h1>
+<div class="sub">2026-11-24 · 依据本会话深度分析（<code>docs/ANALYSIS.zh-CN.md</code>）+ 真实库实测 + 源码走查 · 严重度：P0 阻塞质量/可用性 · P1 明显短板 · P2 债务 · P3 已知取舍（可不修）</div>
+
+<div class="legend">
+来源标记：<span class="tag doc">文档已承认</span>官方文档/AGENTS.md 自述边界 ·
+<span class="tag found">实测新发现</span>本轮排障/验证中实际踩到 ·
+<span class="tag guess">推断</span>代码/结构推断，未实测验证
+</div>
+
+<h2>检索与记忆质量</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>层面</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">R1</td><td>检索</td><td>无语义/向量检索，<code>atom_embeddings</code> 死表（无写入方、无向量索引、无读取 lane，真实库 0 行）</td><td><code>fusion.go</code> 仅 FTS+Entity 两路；grep 无生产 INSERT；<code>001_init.sql:245</code></td><td>同义改写/跨语言/语义漂移召回失败</td><td class="sev P0">P0 缺口</td><td>定 embedding 来源（建议本地 ONNX）→ 写入路径 → 第三路 RRF + 索引</td></tr>
+<tr><td class="id">R2</td><td>检索</td><td>RecordAccess 存在但无调用方，<code>access_count/last_accessed</code> 恒初始值 → decay 退化为常数，「用进废退」未接线</td><td><span class="tag doc">文档已承认</span><code>MEMORY_LIFECYCLE.md §7</code>；<code>store/access.go</code> 无调用方</td><td>时间衰减排序无效，旧记忆与新记忆同权</td><td class="sev P0">P0 接线</td><td>context/search 命中处调 RecordAccess；先有真实信号再谈 TTL</td></tr>
+<tr><td class="id">R3</td><td>检索</td><td>矛盾不自动失效：contradicts 链接只标记，旧事实 <code>valid_to</code> 不维护，检索端 valid 过滤等于空转</td><td><code>commit.go</code> 仅 single-slot 走 supersede</td><td>相互矛盾的事实同时活跃被召回</td><td class="sev P0">P0 接线</td><td>LLM 判定矛盾时写 valid_to（字段、SQL 过滤均就位）</td></tr>
+<tr><td class="id">R4</td><td>检索</td><td>daemon 1000 候选池不按租户切分，可见性过滤在检索之后</td><td><span class="tag doc">文档已承认</span><code>retrieval/AGENTS.md</code> 已知边界</td><td>大租户挤占小租户结果</td><td class="sev P2">P2</td><td>候选池按 namespace 配额或过滤下推</td></tr>
+<tr><td class="id">R5</td><td>检索</td><td>无 reranker：RRF 后直接截断，无 cross-encoder/MMR 精排</td><td><code>fusion.go</code></td><td>顶部结果精度天花板</td><td class="sev P2">P2</td><td>语义 lane 落地后考虑本地 reranker</td></tr>
+<tr><td class="id">R6</td><td>检索</td><td>core fallback 注入「最近 8 条有权限 atom」，可能与当前查询无关</td><td><code>ARCHITECTURE_CURRENT.md §5</code></td><td>空命中时向上下文注入噪声</td><td class="sev P2">P2</td><td>fallback 也过一遍宽松相关度门槛</td></tr>
+<tr><td class="id">R7</td><td>注入渲染</td><td>注入的 atom 不带录制时间/来源/有效期，去语境化渲染——模型无法分辨新旧，矛盾事实可被「脑补融合」成第三种错误（与 R3/C5 叠加成系统性错误记忆来源；活例：库中并存的 Aidaoye/zmem 旧事实 vs zudohy/zmem 新事实、被记住的「TestPruneFlags 因 unauthorized 失败」实为环境性且已解决）</td><td><span class="tag found">实测新发现</span><code>retrieval/context.go</code> 渲染层；实例来自 2026-11-24 注入上下文与库核实</td><td>错误记忆被注入并采信，且随时间累积</td><td class="sev P0">P0</td><td>注入渲染加 provenance（日期+来源类型），超龄 atom 降权或标注 stale；与 R3 失效闭环配合</td></tr>
+</tbody></table></div>
+
+<h2>采集与提取</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>层面</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">C1</td><td>提取</td><td>自动提取走进程内有界队列（256 条）：失败静默、无重试、无状态查询、无可见日志</td><td><span class="tag doc">文档已承认</span><code>ARCHITECTURE_CURRENT.md §4</code>；<code>jobs</code> 表空置</td><td>LLM 抖动即静默丢事实，且无法察觉</td><td class="sev P0">P0</td><td>落 jobs 表（durable worker 已有）+ 重试 + 状态查询 + doctor 计数</td></tr>
+<tr><td class="id">C2</td><td>采集</td><td>assistant 回复不落库：对话原文只有用户侧（type=message 302 条全为 prompt），单方对话</td><td><span class="tag found">实测新发现</span>真实库按 hook/内容核实</td><td>无法对账「上次 AI 怎么答的」；对话回放不完整</td><td class="sev P1">P1 缺口</td><td>V2 补 assistant 捕获，标 <code>trust=model</code> 默认不进提取</td></tr>
+<tr><td class="id">C3</td><td>采集</td><td>乱码/错误文本会被当记忆捕获：排障产生的 GBK 乱码错误输出进入了记忆并出现在上下文注入中</td><td><span class="tag found">实测新发现</span>本会话注入的 <code>## Memory Context</code> 含两条 mojibake 错误 atom</td><td>低质记忆污染检索与注入</td><td class="sev P1">P1 缺陷</td><td>提取器加最小质量门（可解码性/长度/错误模式黑名单）</td></tr>
+<tr><td class="id">C4</td><td>采集</td><td>插件 fetch 连接池毒化：daemon 重启后宿主内连接失效，zmem_add 持续 <code>daemon_unavailable</code> 直到重启 OpenCode</td><td><span class="tag found">实测新发现</span>2026-11-24 三次重启 daemon 后复现；外部 Bun/PowerShell 探测均正常</td><td>daemon 维护后记忆工具静默失效</td><td class="sev P1">P1 缺陷</td><td>请求级 <code>Connection: close</code> 或失败重试一次</td></tr>
+<tr><td class="id">C5</td><td>提取</td><td>LLM 提取不做 update/delete 决策（ADD-only），事实更新只靠结构化 single-slot</td><td><code>llm_extract.go</code>；对比 LangMem 三操作决策</td><td>非结构化事实更新依赖人工或下一轮 single-slot</td><td class="sev P1">P1 设计</td><td>提取 prompt 加更新决策，或接 R3 的矛盾失效闭环</td></tr>
+<tr><td class="id">C6</td><td>提取</td><td><code>reextract</code> 是硬编码 stub：CLI 直接报错、API 501</td><td><code>commands.go:496</code>；<span class="tag found">实测新发现</span>verify-docs 在这步失败属设计而非环境</td><td>事件溯源预留的重提取口子不可用；对账/纠错无路</td><td class="sev P1">P1</td><td>落地 reextract（LLM 已配置时可用）</td></tr>
+<tr><td class="id">C7</td><td>采集</td><td>失败 atom 仅取<b>头部</b> 600 runes（<code>truncateRunes</code> = <code>[:600]</code>），堆栈/测试失败的根因在尾部——留下的「记忆」只有症状没有病因；同函数另将 error 字段头部截 512</td><td><span class="tag found">实测新发现</span><code>context_handlers.go:287,294,311,413</code>（2026-11-24 grep 核实）</td><td>失败记忆不可诊断，模型可能按症状脑补错误病因</td><td class="sev P1">P1 缺陷</td><td>复用 <code>pipeline.truncateHeadTail</code> 改首尾截断，保尾部根因</td></tr>
+</tbody></table></div>
+
+<h2>服务与运维韧性（本轮实测集中爆发区）</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>层面</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">O1</td><td>daemon</td><td>可选 LLM 配置失败 = 启动致命：model 缺失/指错 provider/UTF-8 BOM 均导致 <code>daemon.New</code> 失败，核心服务被可选组件拖垮</td><td><span class="tag found">实测新发现</span><code>config.go:244</code>；BOM 事故 2026-11-24</td><td>配置环境稍有变化 daemon 即拒启动</td><td class="sev P0">P0 缺陷</td><td>extractor 初始化失败降级为警告+禁用提取</td></tr>
+<tr><td class="id">O2</td><td>daemon</td><td>启动失败留下 <code>zmem.lock</code> 残骸，后续重试必然失败，需人工删锁</td><td><span class="tag found">实测新发现</span>本轮三次踩中</td><td>故障恢复路径多一道人工坑</td><td class="sev P1">P1 缺陷</td><td>启动失败路径清理自己创建的锁</td></tr>
+<tr><td class="id">O3</td><td>daemon</td><td>错误吞掉：<code>daemon.New</code> 失败只报 "daemon could not start"，真实原因（llm/store/TLS）全部丢弃</td><td><span class="tag found">实测新发现</span><code>home.go:557</code></td><td>排障必须读源码，可观测性近乎为零</td><td class="sev P1">P1</td><td>失败原因写入 daemon.log 与 stderr</td></tr>
+<tr><td class="id">O4</td><td>daemon</td><td><code>daemon.log</code> 几乎不写字（排障时只有一行历史错误）</td><td><span class="tag found">实测新发现</span>本轮检查</td><td>无运行日志可追</td><td class="sev P2">P2</td><td>关键生命周期事件（启动/停止/迁移/提取失败）落 log</td></tr>
+<tr><td class="id">O5</td><td>daemon</td><td>僵尸 open run：会话无 <code>next_prompt</code> 结束即永久 open，无空闲超时关闭</td><td><span class="tag found">实测新发现</span>run_35f87975（11/17）至今 open</td><td>Runs 视图噪音；状态统计失真</td><td class="sev P2">P2</td><td>daemon 定时把超龄 open run 标 abandoned（设计已有语义未实现）</td></tr>
+<tr><td class="id">O6</td><td>工具链</td><td>zmem_* 工具错误信息单薄：连接失败只有 "memory daemon is unavailable"，无地址/无原因</td><td><span class="tag found">实测新发现</span><code>mcp/runtime.go:77</code></td><td>用户侧无法自诊断</td><td class="sev P2">P2</td><td>错误附 daemon 地址与探测结果</td></tr>
+<tr><td class="id">O7</td><td>发布</td><td><code>dist\zmem.exe</code> 与 HEAD 无构建来源校验，二进制可能滞后于源码</td><td><span class="tag guess">推断</span>二进制 11/17 构建，之后源码有提交</td><td>验证可能跑在旧二进制上</td><td class="sev P2">P2</td><td>嵌入版本/commit；发布脚本写构建信息</td></tr>
+<tr><td class="id">O8</td><td>CI</td><td>无 CI，全部依赖本地脚本与自觉</td><td><span class="tag doc">文档已承认</span>AGENTS.md "no CI"</td><td>回归靠人肉</td><td class="sev P2">P2</td><td>私有仓挂最小 GitHub Actions（build+test）</td></tr>
+</tbody></table></div>
+
+<h2>生命周期与存储</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>层面</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">L1</td><td>生命周期</td><td>无默认 TTL、无自动遗忘：atom 默认永久 active，decay 只排序不删除，prune 手动</td><td><span class="tag doc">文档已承认</span><code>MEMORY_LIFECYCLE.md</code> 全文</td><td>库只增不减，噪声随时间累积</td><td class="sev P1">P1</td><td>RecordAccess 接线后上默认 TTL + 定时 prune</td></tr>
+<tr><td class="id">L2</td><td>存储</td><td>磁盘单调增长：source_events 永不删、atom 行永不物理删（purge 只清内容）、events 审计永留</td><td><span class="tag doc">文档已承认</span>store AGENTS.md 反模式清单</td><td>长周期运行需人工 VACUUM/归档</td><td class="sev P2">P2</td><td>保留窗口策略 + 冷归档（.mem 即素材）</td></tr>
+<tr><td class="id">L3</td><td>存储</td><td>图是投影非本体：无图遍历检索、无社区结构、实体消歧靠 LLM 一次性写入</td><td><span class="tag doc">文档已承认</span>ANALYSIS §2</td><td>图上推理（多跳）不可能</td><td class="c P1 sev">P1</td><td>需求驱动：先 one-hop→n-hop，社区摘要属 P1 后期</td></tr>
+<tr><td class="id">L4</td><td>存储</td><td><code>atom_links</code> 闲置：仅 commit 冲突生成 contradicts，无 LLM 语义链接构建</td><td><span class="tag doc">文档已承认</span><code>ARCHITECTURE_CURRENT.md §10</code></td><td>记忆间关系网络没长出来</td><td class="sev P2">P2</td><td>提取时顺带产出 related-to/derived-from 链接</td></tr>
+</tbody></table></div>
+
+<h2>安全（已知取舍，文档明确承认，可不修但需知晓）</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>层面</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">S1</td><td>安全</td><td>明文落盘：db/runtime.json/导出均无加密</td><td><span class="tag doc">文档已承认</span>SECURITY.md 残留风险 #1/#5</td><td>磁盘失窃=全量泄露</td><td class="sev P3">P3 取舍</td><td>依赖 OS 全盘加密；保持 doctor 警告</td></tr>
+<tr><td class="id">S2</td><td>安全</td><td>注入 fence 是提示层约定，模型仍可执行引用块内指令</td><td><span class="tag doc">文档已承认</span>SECURITY.md #4</td><td>降险不消除</td><td class="sev P3">P3 取舍</td><td>关注模型层防线，保持渲染层惯例</td></tr>
+<tr><td class="id">S3</td><td>安全</td><td>脱敏是模式匹配：未知格式/编码/散文中的口令可穿透</td><td><span class="tag doc">文档已承认</span>SECURITY.md #7</td><td>依赖「存了即轮换」的运营纪律</td><td class="sev P3">P3 取舍</td><td>模式库持续扩充即可</td></tr>
+<tr><td class="id">S4</td><td>产品</td><td>UI 只读、无多机同步、无多模态</td><td>ANALYSIS §8/§12</td><td>产品功能面窄</td><td class="sev P3">P3 取舍</td><td>只读是安全姿态，建议保持；同步暂缓</td></tr>
+</tbody></table></div>
+
+<h2>文档与工程债务</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>层面</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">D1</td><td>文档</td><td>根 <code>AGENTS.md</code>（11-09 生成）描述过时：schema "version 1"、atomizer/reextract 旧流程，与实际（v7、stub）不符</td><td><span class="tag found">实测新发现</span>与 <code>migrations/006/007</code> 矛盾</td><td>新协作者/AI 被误导</td><td class="sev P2">P2</td><td>重生成或标注以 ARCHITECTURE_CURRENT 为准</td></tr>
+<tr><td class="id">D2</td><td>文档</td><td><code>plugin/README.md</code> 自述 stale（"placeholder"）</td><td><span class="tag doc">文档已承认</span>根 AGENTS.md NOTES</td><td>插件入口文档不可用</td><td class="sev P2">P2</td><td>重写或删除</td></tr>
+<tr><td class="id">D3</td><td>文档</td><td><code>ARCHITECTURE_DIAGRAM.md</code> 过时且未跟踪</td><td><span class="tag doc">文档已承认</span>ANALYSIS 引用</td><td>双份架构文档互相矛盾</td><td class="sev P2">P2</td><td>删除或更新后入库</td></tr>
+<tr><td class="id">D4</td><td>发布</td><td><code>v1</code> 标签非 semver 且打在老提交</td><td><span class="tag found">实测新发现</span>ls-remote</td><td>发版语义混乱</td><td class="sev P3">P3</td><td>后续发版改 v0.x 语义化标签</td></tr>
+<tr><td class="id">D5</td><td>验证</td><td>verify-docs / verify-security 已知失败项未做 HEAD 基线对照（reextract 为 stub 已确认；离线 add 返回 atoms:[] 未定性）</td><td><span class="tag doc">文档已承认</span>本轮记录</td><td>环境性 vs 回归分不清</td><td class="sev P2">P2</td><td>干净环境跑一次固化基线</td></tr>
+</tbody></table></div>
+
+<h2>深挖补充 · 第二轮（按四大目标）</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>目标</th><th>问题</th><th>证据 / 出处</th><th>影响</th><th>严重度</th><th>处置建议</th></tr></thead>
+<tbody>
+<tr><td class="id">N1</td><td>采集精准</td><td>提取调用无成本控制：每个 prompt 都触发一次 LLM 提取，无短消息跳过/采样/仅会话末提取策略</td><td><span class="tag guess">推断</span>插件 <code>extract:true</code> 逐条发送；message 事件 306 条/日</td><td>成本与延迟随使用量线性膨胀</td><td class="sev P1">P1</td><td>触发阈值（长度/内容变化率）+ 可配置策略</td></tr>
+<tr><td class="id">N2</td><td>采集精准</td><td>脱敏可能误伤代码：模式匹配会抹掉代码示例中的假密钥，记忆失真；无误报率指标</td><td><span class="tag guess">推断</span><code>redact.go</code> 作用于全部 content</td><td>代码类记忆的保真度受损</td><td class="sev P2">P2</td><td>统计误报；代码围栏内降敏级别</td></tr>
+<tr><td class="id">N3</td><td>采集精准</td><td>提取质量无回归评估：golden set 只测检索不测提取</td><td><span class="tag guess">推断</span><code>retrieval/golden_test.go</code></td><td>提取 prompt 改动无量化把关</td><td class="sev P2">P2</td><td>建提取 golden set（输入→期望 atom）</td></tr>
+<tr><td class="id">N4</td><td>记忆完善</td><td>DB 级关联字段集体空置：<code>session_id</code> 567/567 全空、<code>occurred_at</code> 565/567 为 null，会话归属与时间全靠 metadata JSON</td><td><span class="tag found">实测新发现</span>2026-11-24 真实库统计</td><td>跨会话/按时间分析在 SQL 层不可做；时序 claims 无事件时间</td><td class="sev P1">P1</td><td>daemon 从 metadata 回填 session_id；occurred_at 用 hook 时间</td></tr>
+<tr><td class="id">N5</td><td>记忆完善</td><td>daemon 重启窗口事件永久丢失：256 条易失队列在 daemon 不可用时丢弃，fail-open 无补偿</td><td><span class="tag found">实测新发现</span>2026-11-24 三次重启场景</td><td>采集缺口静默存在，无追溯</td><td class="sev P1">P1</td><td>队列落盘（SQLite 即现成）或至少丢事件计数上报</td></tr>
+<tr><td class="id">N6</td><td>记忆完善</td><td>无用户画像层：偏好散落为孤立 atom，无 profile 一等概念</td><td><span class="tag guess">推断</span>对比 LangMem profile</td><td>「用户是谁」依赖检索运气</td><td class="sev P2">P2</td><td>single-slot + importance 高阈值 atom 即可模拟，不必急建</td></tr>
+<tr><td class="id">N7</td><td>检索快易</td><td>标识符检索瘸腿：FTS5 裸 unicode61 不拆 camelCase/snake_case，搜 PruneFlags 命不中 TestPruneFlags</td><td><span class="tag found">实测新发现</span><code>fts.go</code> schema <code>tokenize='unicode61'</code></td><td>代码标识符类查询（coding agent 高频）召回失败</td><td class="sev P1">P1</td><td>Go 侧 tokenize 加 camel/snake 拆分（text_tokens 已预分词，改动可控）</td></tr>
+<tr><td class="id">N8</td><td>检索快易</td><td>search 无过滤器：仅 --limit/--episodes，无 kind/时间/trust 过滤</td><td><span class="tag found">实测新发现</span>CLI usage</td><td>「所有 decision」「最近一周」需导出自救</td><td class="sev P2">P2</td><td>search 加 --kind/--since/--trust</td></tr>
+<tr><td class="id">N9</td><td>移植性</td><td>import 替换式无合并：双机 .mem 碰头只能抹掉一方（<code>cmdImport replaces the store</code>）</td><td><span class="tag found">实测新发现</span><code>commands.go:438</code></td><td>数据丢失级：记忆越完善越不敢导出</td><td class="sev P0">P0</td><td>import 加 merge 模式（namespace 冲突按时间/版本裁决）</td></tr>
+<tr><td class="id">N10</td><td>移植性</td><td>V1/V2 双 hook 栈长期债：采集逻辑与 OpenCode 版本耦合，换宿主=重写</td><td><span class="tag doc">文档已承认</span><code>PLUGIN_COMPATIBILITY.zh-CN.md</code></td><td>宿主演进成本翻倍</td><td class="sev P2">P2</td><td>hook-core 已是共享层，再抽象一层宿主适配</td></tr>
+<tr><td class="id">N11</td><td>移植性</td><td>版本混跑无兼容策略：老 daemon+新插件组合无人测，升级回滚未定义</td><td><span class="tag guess">推断</span>probe 只诊断不拦截</td><td>升级存在静默不兼容风险</td><td class="sev P2">P2</td><td>协议版本握手 + 最低版本声明</td></tr>
+<tr><td class="id">N12</td><td>架构</td><td>split-brain 写路径：「唯一写路径」反模式与「CLI 直开 store 兜底」特性并存，daemon 假死时无兜底只挂起</td><td><span class="tag guess">推断</span>根 AGENTS.md anti-pattern × ARCHITECTURE 容器视图</td><td>文档与实现结构性张力，边界情况靠 busy_timeout 硬扛</td><td class="sev P2">P2</td><td>明确裁决：兜底条件改为「端口不可连接」而非「进程不在」</td></tr>
+<tr><td class="id">N13</td><td>运维</td><td>备份无保留策略：<code>zmem.db.bak-*</code> 无轮转无限积累</td><td><span class="tag found">实测新发现</span>2026-11-24 手工 8→1</td><td>磁盘缓慢泄漏</td><td class="sev P3">P3</td><td>备份保留 N 份策略进 prune</td></tr>
+</tbody></table></div>
+
+<h2>本轮已修复（避免重复记录）</h2>
+<ul class="fix">
+  <li>✅ GitHub 仓库改名 Aidaoye → <code>zudohy/zmem</code>，本地 remote 已更新（2026-11-24）</li>
+  <li>✅ daemon 启动失败双根因（model 字段缺失 + UTF-8 BOM）已修复，现可独立启动</li>
+  <li>✅ 记忆写入 500：随 daemon 重启恢复</li>
+  <li>✅ plugin/ 目录 15 个草稿文件已分流清理；旧 db 备份 8→1</li>
+</ul>
+
+<h2>V2.1 重构已实现（2026-11-24 全量自验通过）</h2>
+<ul class="fix">
+  <li>O1 daemon 对可选 LLM 配置降级启动：<code>config.go</code> 警告+禁用提取，不再 fatal</li>
+  <li>O3/O4 启动/停止/失败原因落 daemon.log，错误带真实原因（<code>home.go</code>）</li>
+  <li>O5 僵尸 run 收割器：10 分钟周期，idle 24h 的 open run 标 abandoned（<code>run_sweeper.go</code>）</li>
+  <li>C4 插件 fetch 失败重试一次（<code>runtime.ts</code>，41/41 测试不变绿）</li>
+  <li>N13 备份保留策略进 prune：默认留 3 份（<code>maintenance.go</code> + <code>commands.go</code>）</li>
+  <li>N4 session_id/occurred_at 入库兜底 + 迁移 008 回填存量 567 行（<code>admission.go</code>）</li>
+  <li>C7 失败 atom 改首尾截断保根因（<code>context_handlers.go</code> truncateRunesHeadTail）</li>
+  <li>R2 RecordAccess 接线：context/search 命中异步记录，decay 变真实信号（<code>access_record.go</code>）</li>
+  <li>R6 core fallback 加查询词重叠门，空检索不再注入无关记忆（<code>context_handlers.go</code>，测试同步改判新契约）</li>
+  <li>C1 提取落 jobs 表：内存队列降为热缓冲，租约认领+退避重试+失败状态可查（<code>auto_extract.go</code> 重写）</li>
+  <li>C5+R3+§1.2 提取三决策：prompt 带候选记忆与日期锚，update 走既有 SupersedeAtom、delete 新增 InvalidateAtom 写 valid_to（<code>llm/extractor.go</code>、<code>llm_extract.go</code>、<code>store/atom_versions.go</code>）</li>
+  <li>N7 标识符分词：camelCase 拆分（snake/kebab 本就支持）+ FTS token 版本自动重建（<code>segment.go</code>、<code>store.go</code> application_id 标记）</li>
+  <li>R7 注入带 provenance（[日期 · trust] + [stale?]）+ single-slot 多版本只注最新（<code>retrieval/context.go</code>）</li>
+  <li>N5 插件落盘 spool：daemon 不可用事件写 ~/.zmem/plugin-spool.jsonl，下次成功请求 FIFO 重放（<code>spool.ts</code>）</li>
+  <li>L1 部分：commit 按 kind 默认 TTL（preference 180d / task 30d / decision 永久）＋ RecordAccess 命中续期（剩余不足半程时延长，上限 3 次、总寿命 ≤ 3×原始 TTL）（<code>commit.go</code>、<code>access.go</code>）</li>
+  <li>N9 import --merge（P0）：<code>export/merge.go</code>——dry-run 走 VACUUM INTO 快照零写入、正式合并先备份、按内容哈希对齐、裁决复用 CommitAtom（dedup/single-slot supersede/contradicts）、agent 归属缺失时置 NULL 保 FK、冲突报告 JSON；CLI <code>--merge --dry-run</code> 与 <code>/v1/import?merge=&dry_run=</code> 双通道；测试 2 个全绿</li>
+  <li>C3 提取质量门：乱码率 >2% 或错误模板（ParserError/CommandNotFoundException/PS 模板）拒提取，原始事件仍入库，拒绝完成不重试（<code>auto_extract.go</code>）</li>
+  <li>N1 成本门：不足 30 runes 的 prompt 不触发 LLM 提取（<code>handlers.go</code>）</li>
+  <li>N2 脱敏围栏感知：围栏内只跑强模式（PEM/sk-/AKIA/ghp_/Bearer），<code>api_key = "placeholder"</code> 类代码存活（<code>redact.go</code>）</li>
+  <li>N3 提取 golden set：<code>llm/testdata/extraction_golden.json</code> 三案例钉死 span 证明/ref_id 契约/悬空操作降级（<code>extraction_golden_test.go</code>）</li>
+  <li>L1 定时 prune：daemon 启动 1 分钟后首次、此后每 24h 按 namespace 执行 Prune（<code>run_sweeper.go</code> startPruneSweeper）</li>
+  <li>RRF lane 权重：<code>LaneWeights</code>＋<code>FuseRRFWeighted</code>＋<code>HybridSearcher.Weights</code>，零值保持 golden 排序（<code>fusion.go</code>）</li>
+  <li>Core Blocks：importance ≥0.9 置顶注入（<code>context_handlers.go</code> orderCoreFirst；高分写入权保留给整理层/operator）</li>
+  <li>已排除：O2（zmem.lock 文件按设计惰性存在，真凶是 O1）；N12（CLI 兜底本就是 /health 短超时探测，cli.go:190）</li>
+  <li>受阻：C2 assistant 捕获——已安装的 <code>@opencode-ai/plugin</code> 包类型面没有 assistant/chat.message 钩子，需宿主暴露后才能实现（已核实，非工作量问题）</li>
+</ul>
+
+<h2>待续（下一轮）</h2>
+<ul class="fix">
+  <li>P2：C6 reextract 落地（API+CLI diff/apply）、event_fts 原始层只读索引、turn_seq 对话重建</li>
+  <li>P3：R4 租户候选池、N8 search --kind/--since/--trust/--source 过滤器、R1 语义端点接入（可选默认关）</li>
+  <li>整理层余量：Sleep-time Worker（近重复合并）、Profile 受管护视图、Procedural Seed 记录层、社区摘要（>50 实体阈值）</li>
+  <li>P4：N11 版本握手（需插件生命周期挂点）、N10 host-adapter 抽象、O8 最小 CI、L2 容量治理</li>
+</ul>
+</main>
+</body>
+</html>

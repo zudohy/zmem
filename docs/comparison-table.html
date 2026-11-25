@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem vs 成熟记忆系统 · 对比表 · 2026-11</title>
+<style>
+  :root { --ok:#2e7d32; --no:#b71c1c; --mid:#9a6b00; --bg:#ffffff; --ink:#1e1e1e; --line:#d0d0d0; --head:#263238; --zebra:#f6f8fa; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  main { max-width: 1280px; margin: 0 auto; padding: 28px 22px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: #666; font-size: 13px; margin-bottom: 22px; }
+  h2 { font-size: 17px; margin: 30px 0 10px; border-left: 4px solid #f58536; padding-left: 8px; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+  thead th { background: var(--head); color: #fff; font-weight: 600; white-space: nowrap; position: sticky; top: 0; }
+  thead th.zmem { background: #b85f1d; }
+  tbody tr:nth-child(even) { background: var(--zebra); }
+  td.c { text-align: center; white-space: nowrap; font-weight: 600; }
+  .yes { color: var(--ok); } .no { color: var(--no); } .part { color: var(--mid); }
+  td.zcol { background: #fff4ea; }
+  .legend { font-size: 12.5px; color: #555; margin: 8px 0 0; }
+  .legend b.yes { color: var(--ok); } .legend b.no { color: var(--no); } .legend b.part { color: var(--mid); }
+  @media print { thead th { position: static; } main { max-width: none; padding: 10px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>zmem vs 成熟记忆系统 · 能力对比表</h1>
+  <div class="sub">2026-11-24 · 依据 <code>docs/ANALYSIS.zh-CN.md</code> 调研结论 · 事实口径以各官方文档/论文/源码为准</div>
+
+  <h2>表 1 · 能力矩阵</h2>
+  <div class="wrap">
+  <table>
+    <thead>
+      <tr><th>能力</th><th class="zmem">zmem</th><th>mem0</th><th>Letta</th><th>Zep/Graphiti</th><th>LangMem</th><th>Basic Memory</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>语义/向量检索</td><td class="c zcol no">✗（死表）</td><td class="c yes">✓ 主信号</td><td class="c yes">✓ archival</td><td class="c yes">✓ 三路之一</td><td class="c yes">✓</td><td class="c yes">✓ 混合+rerank</td></tr>
+      <tr><td>词法 BM25</td><td class="c zcol yes">✓</td><td class="c yes">✓</td><td class="c no">—</td><td class="c yes">✓</td><td class="c no">—</td><td class="c yes">✓</td></tr>
+      <tr><td>实体/图 lane</td><td class="c zcol yes">✓ 投影</td><td class="c yes">✓ 加权</td><td class="c no">✗</td><td class="c yes">✓ 本体</td><td class="c no">✗</td><td class="c yes">✓ wikilink</td></tr>
+      <tr><td>图遍历检索</td><td class="c zcol no">✗ one-hop only</td><td class="c no">✗</td><td class="c no">✗</td><td class="c yes">✓ BFS</td><td class="c no">✗</td><td class="c yes">✓ bm_context</td></tr>
+      <tr><td>矛盾自动失效</td><td class="c zcol part">△ single-slot</td><td class="c part">△ v1有/v3无</td><td class="c part">手动</td><td class="c yes">✓ t_invalid</td><td class="c yes">✓ update/delete</td><td class="c part">人工改文件</td></tr>
+      <tr><td>双时序（事实时间+系统时间）</td><td class="c zcol part">△ 字段在</td><td class="c part">△ 时间元数据</td><td class="c no">✗</td><td class="c yes">✓ T+T′</td><td class="c no">✗</td><td class="c part">文件时间戳</td></tr>
+      <tr><td>提取时 update/delete 决策</td><td class="c zcol no">✗ ADD-only</td><td class="c part">△ v3 ADD-only</td><td class="c part">agent 自管</td><td class="c yes">✓ 边比对</td><td class="c yes">✓ 三操作</td><td class="c no">n/a</td></tr>
+      <tr><td>sleep-time / 后台整理</td><td class="c zcol no">✗</td><td class="c part">△ 异步管线</td><td class="c yes">✓ 专职 agent</td><td class="c yes">✓ 社区摘要</td><td class="c yes">✓ background</td><td class="c no">✗</td></tr>
+      <tr><td>core memory 一等块</td><td class="c zcol no">✗</td><td class="c no">✗</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c part">△ profile</td><td class="c part">△ frontmatter</td></tr>
+      <tr><td>程序性记忆（prompt 优化）</td><td class="c zcol no">✗</td><td class="c no">✗</td><td class="c part">△ 工具行为</td><td class="c no">✗</td><td class="c yes">✓ optimizer</td><td class="c no">✗</td></tr>
+      <tr><td>情景记忆（成功轨迹回放）</td><td class="c zcol part">△ retro 初版</td><td class="c no">✗</td><td class="c part">recall</td><td class="c part">episode</td><td class="c yes">✓ few-shot</td><td class="c part">文件即情景</td></tr>
+      <tr><td>默认 TTL / 自动遗忘</td><td class="c zcol no">✗</td><td class="c part">△ expired</td><td class="c part">主动整理</td><td class="c part">△ 失效边</td><td class="c no">—</td><td class="c no">✗</td></tr>
+      <tr><td>过程数据（工具/运行捕获）</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+      <tr><td>结果正文捕获 + 截断 + sha256</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+      <tr><td>证据 span 回链（claim 级）</td><td class="c zcol yes">✓</td><td class="c no">✗</td><td class="c no">✗</td><td class="c part">△ episode 级</td><td class="c no">✗</td><td class="c part">△ 文件级</td></tr>
+      <tr><td>actor 审计日志（谁改了记忆）</td><td class="c zcol yes">✓ 独家</td><td class="c part">△ ADD 历史</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c part">git</td></tr>
+      <tr><td>脱敏入库</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+      <tr><td>提示注入 fence（untrusted 渲染）</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+      <tr><td>租户 / operator 边界</td><td class="c zcol yes">✓</td><td class="c part">平台账号</td><td class="c part">平台账号</td><td class="c part">平台账号</td><td class="c part">依赖宿主</td><td class="c part">OS</td></tr>
+      <tr><td>单二进制本地优先</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c part">△ pip 服务</td></tr>
+      <tr><td>多机同步</td><td class="c zcol no">✗</td><td class="c yes">✓ 平台</td><td class="c yes">✓ 平台</td><td class="c yes">✓ 平台</td><td class="c part">依赖宿主</td><td class="c part">△ 可选云</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="legend">图例：<b class="yes">✓</b> 已具备且为一等能力 · <b class="part">△</b> 部分具备 / 依赖外部条件 · <b class="no">✗</b> 不具备。zmem 列高亮。</p>
+
+  <h2>表 2 · 定位与形态</h2>
+  <div class="wrap">
+  <table>
+    <thead>
+      <tr><th>维度</th><th class="zmem">zmem</th><th>mem0</th><th>Letta</th><th>Zep/Graphiti</th><th>LangMem</th><th>Basic Memory</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>记忆对象</td><td class="zcol">agent 工作过程 + 事实</td><td>对话消息</td><td>agent 上下文状态</td><td>对话 episode</td><td>对话（应用层定义）</td><td>人/AI 共写笔记</td></tr>
+      <tr><td>形态</td><td class="zcol">单 Go 二进制 + 插件</td><td>Python 库 + 托管平台</td><td>agent 服务 + ADE</td><td>Python 库 + Neo4j/Redis</td><td>Python SDK</td><td>Python 服务 + Markdown</td></tr>
+      <tr><td>存储</td><td class="zcol">SQLite WAL + FTS5</td><td>向量库 + 实体库 + SQL</td><td>Postgres</td><td>Neo4j</td><td>LangGraph Store</td><td>Markdown 文件 + SQLite 索引</td></tr>
+      <tr><td>写入驱动</td><td class="zcol">宿主 hooks 自动捕获</td><td>API 调用</td><td>agent 自身工具调用</td><td>API 调用</td><td>API / 后台 enrich</td><td>MCP 工具 / 手改文件</td></tr>
+      <tr><td>离线可用</td><td class="zcol">✓（含离线审计验证）</td><td>✗（LLM 提取必需）</td><td>✗</td><td>✗（LLM 提取必需）</td><td>△（核心 API 存储无关）</td><td>✓</td></tr>
+      <tr><td>安全姿态</td><td class="zcol">token 身份/operator/审计/脱敏/fence</td><td>平台账号体系</td><td>平台账号体系</td><td>平台账号体系</td><td>依赖宿主</td><td>OS 文件权限</td></tr>
+      <tr><td>许可</td><td class="zcol">Apache-2.0</td><td>Apache-2.0</td><td>Apache-2.0</td><td>Apache-2.0</td><td>MIT</td><td>MIT</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p class="legend">结论：zmem 胜在 <b>安全/审计/过程数据/本地形态</b>；缺口集中在 <b>语义检索、sleep-time 整理、矛盾自动失效、遗忘接线</b>——均为接线问题而非架构欠债，详见分析报告 §12。</p>
+</main>
+</body>
+</html>
