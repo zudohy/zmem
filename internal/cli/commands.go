@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -435,10 +436,11 @@ func cmdExport(a *app, args []string) error {
 	})
 }
 
-// cmdImport replaces the store from a .mem archive. The direct path never opens
-// the target store before the import replaces it.
+// cmdImport replaces the store from a .mem archive, or merges it with
+// --merge. The direct path never opens the target store before a replacement
+// import; a merge import opens it because merging is additive.
 func cmdImport(a *app, args []string) error {
-	positionals, _, bools, err := parseCommandArgs(args, nil, map[string]bool{"force": true})
+	positionals, _, bools, err := parseCommandArgs(args, nil, map[string]bool{"force": true, "merge": true, "dry-run": true})
 	if err != nil {
 		return err
 	}
@@ -447,6 +449,8 @@ func cmdImport(a *app, args []string) error {
 	}
 	source := positionals[0]
 	force := bools["force"]
+	merge := bools["merge"]
+	dryRun := bools["dry-run"]
 
 	backend, err := a.httpIfHealthy()
 	if err != nil {
@@ -462,8 +466,30 @@ func cmdImport(a *app, args []string) error {
 		defer func() { _ = file.Close() }()
 		query := url.Values{}
 		query.Set("force", strconv.FormatBool(force))
+		query.Set("merge", strconv.FormatBool(merge))
+		query.Set("dry_run", strconv.FormatBool(dryRun))
 		if err := backend.doWithBody("POST", "/v1/import?"+query.Encode(), "application/zip", file, &response); err != nil {
 			return err
+		}
+	} else if merge {
+		st, err := store.Open(a.dbPath())
+		if err != nil {
+			return failf("store_unavailable", "memory store could not be opened: %v", err)
+		}
+		report, err := export.Merge(context.Background(), st, source, export.MergeOptions{DryRun: dryRun, Actor: defaultAgent})
+		_ = st.Close()
+		if err != nil {
+			return err
+		}
+		response = importResponse{
+			Merged:     true,
+			DryRun:     report.DryRun,
+			Inserted:   report.Inserted,
+			Skipped:    report.Skipped,
+			Superseded: report.Superseded,
+			Failed:     report.Failed,
+			BackupPath: report.BackupPath,
+			Conflicts:  report.Conflicts,
 		}
 	} else {
 		result, err := export.Import(context.Background(), source, a.dbPath(), export.ImportOptions{Force: force})
@@ -484,6 +510,14 @@ func cmdImport(a *app, args []string) error {
 		response.Counts = map[string]int64{}
 	}
 	return a.respond(response, func(w io.Writer) {
+		if response.Merged {
+			fmt.Fprintf(w, "merged: inserted %d, skipped %d, superseded %d, failed %d (dry-run: %t)\n",
+				response.Inserted, response.Skipped, response.Superseded, response.Failed, response.DryRun)
+			if response.BackupPath != "" {
+				fmt.Fprintf(w, "backup: %s\n", response.BackupPath)
+			}
+			return
+		}
 		fmt.Fprintf(w, "imported schema v%d (%s)\n", response.SchemaVersion, formatCounts(response.Counts))
 	})
 }
@@ -596,6 +630,11 @@ func cmdPrune(a *app, args []string) error {
 		if err := mode.http.doJSON("POST", "/v1/prune", request, &response); err != nil {
 			return err
 		}
+		removed, backupErr := store.PruneBackups(filepath.Dir(a.dbPath()), databaseName, defaultBackupKeep)
+		response.BackupsPruned = removed
+		if backupErr != nil {
+			response.BackupError = backupErr.Error()
+		}
 		return a.respond(response, func(w io.Writer) { printPruneResult(w, response) })
 	}
 
@@ -621,6 +660,11 @@ func cmdPrune(a *app, args []string) error {
 		Vacuumed:          report.Vacuumed,
 		VacuumError:       report.VacuumError,
 	}
+	removed, backupErr := store.PruneBackups(filepath.Dir(a.dbPath()), databaseName, defaultBackupKeep)
+	response.BackupsPruned = removed
+	if backupErr != nil {
+		response.BackupError = backupErr.Error()
+	}
 	return a.respond(response, func(w io.Writer) { printPruneResult(w, response) })
 }
 
@@ -644,6 +688,12 @@ func printPruneResult(w io.Writer, response pruneResponse) {
 		response.Expired, response.Purged, response.JobsDeleted, response.EmbeddingsDeleted)
 	fmt.Fprintf(w, "database %d -> %d bytes (vacuumed: %t)\n",
 		response.DBBytesBefore, response.DBBytesAfter, response.Vacuumed)
+	if response.BackupsPruned > 0 || response.BackupError != "" {
+		fmt.Fprintf(w, "backups pruned: %d\n", response.BackupsPruned)
+	}
+	if response.BackupError != "" {
+		fmt.Fprintf(w, "backup prune error: %s\n", response.BackupError)
+	}
 	if response.VacuumError != "" {
 		fmt.Fprintf(w, "vacuum error: %s\n", response.VacuumError)
 	}

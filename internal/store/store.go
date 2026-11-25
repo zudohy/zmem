@@ -17,6 +17,11 @@ import (
 // driverName is the database/sql driver registered by modernc.org/sqlite.
 const driverName = "sqlite"
 
+// ftsTokenVersion identifies the tokenization scheme the FTS projection was
+// built with. Bump it whenever tokenize() changes so Open rebuilds the index
+// instead of silently serving stale tokens.
+const ftsTokenVersion = 2
+
 // connectionPragmas are applied by the driver to every physical connection the
 // pool opens, so a freshly checked-out connection cannot silently fall back to
 // SQLite defaults. The values are the store contract: WAL journaling, enforced
@@ -65,7 +70,32 @@ func OpenContext(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, path: path}, nil
+	st := &Store{db: db, path: path}
+	if err := st.ensureFTSTokenVersion(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+// ensureFTSTokenVersion rebuilds the FTS projection once whenever the
+// tokenization scheme advances, using the database header's application_id as
+// the persisted marker.
+func (s *Store) ensureFTSTokenVersion(ctx context.Context) error {
+	var applied int64
+	if err := s.db.QueryRowContext(ctx, `PRAGMA application_id`).Scan(&applied); err != nil {
+		return fmt.Errorf("store: read application_id: %w", err)
+	}
+	if applied == ftsTokenVersion {
+		return nil
+	}
+	if err := s.RebuildFTS(ctx); err != nil {
+		return fmt.Errorf("store: rebuild fts for token version %d: %w", ftsTokenVersion, err)
+	}
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`PRAGMA application_id = %d`, ftsTokenVersion)); err != nil {
+		return fmt.Errorf("store: stamp application_id: %w", err)
+	}
+	return nil
 }
 
 // Path returns the database file path this store was opened with.

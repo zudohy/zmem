@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"zmem/internal/llm"
@@ -229,9 +231,16 @@ type Server struct {
 	writer       *WriterQueue
 	writerCancel context.CancelFunc
 
-	extractQueue  chan extractionJob
+	extractQueue  chan extractionRequest
 	extractCancel context.CancelFunc
 	extractWG     sync.WaitGroup
+
+	// extractionDropped counts events the in-memory queue had to shed. It is
+	// surfaced through doctor so silent capture loss stays observable.
+	extractionDropped atomic.Int64
+	// extractionRejected counts events the quality gate turned away. Like
+	// extractionDropped it is surfaced through doctor so loss stays observable.
+	extractionRejected atomic.Int64
 }
 
 // New validates the configuration and constructs a server around st. It
@@ -241,9 +250,14 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		return nil, errors.New("daemon: store is required")
 	}
 	segment.Warm()
+	// The extractor only powers optional LLM features (auto-extraction and
+	// consolidation). A broken or missing OpenCode/LLM configuration must not
+	// block the core daemon: degrade to "extraction disabled" and keep the real
+	// cause visible in the log so the operator can fix it later.
 	llmExtractor, err := llm.FromEnvironmentOrOpenCode()
 	if err != nil {
-		return nil, err
+		log.Printf("zmem: LLM extractor unavailable, auto-extraction disabled: %v", err)
+		llmExtractor = nil
 	}
 
 	var runtime RuntimeConfig
@@ -323,10 +337,12 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		now:            time.Now,
 		writer:         writer,
 		writerCancel:   writerCancel,
-		extractQueue:   make(chan extractionJob, extractionQueueSize),
+		extractQueue:   make(chan extractionRequest, extractionQueueSize),
 		extractCancel:  extractCancel,
 	}
 	server.startExtractionWorker(extractCtx)
+	server.startRunSweeper(extractCtx)
+	server.startPruneSweeper(extractCtx)
 	return server, nil
 }
 

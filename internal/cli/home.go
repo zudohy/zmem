@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -544,7 +545,7 @@ func runDaemonForeground(a *app, options daemonOptions) error {
 
 	st, err := store.Open(a.dbPath())
 	if err != nil {
-		return failf("store_unavailable", "memory store could not be opened")
+		return failf("store_unavailable", "memory store could not be opened: %v", err)
 	}
 	server, err := daemon.New(st, daemon.Config{
 		RuntimePath: a.runtimePath(),
@@ -554,7 +555,7 @@ func runDaemonForeground(a *app, options daemonOptions) error {
 	})
 	if err != nil {
 		_ = st.Close()
-		return failf("daemon_failed", "daemon could not start")
+		return failf("daemon_failed", "daemon could not start: %v", err)
 	}
 
 	listener, err := net.Listen("tcp", server.Addr())
@@ -562,7 +563,7 @@ func runDaemonForeground(a *app, options daemonOptions) error {
 		listener, err = net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			_ = server.Close()
-			return failf("daemon_failed", "daemon could not bind a loopback address")
+			return failf("daemon_failed", "daemon could not bind a loopback address: %v", err)
 		}
 	}
 
@@ -602,8 +603,9 @@ func runDaemonForeground(a *app, options daemonOptions) error {
 	if err := writePID(a.pidPath(), os.Getpid()); err != nil {
 		_ = listener.Close()
 		_ = server.Close()
-		return failf("daemon_failed", "daemon.pid could not be written")
+		return failf("daemon_failed", "daemon.pid could not be written: %v", err)
 	}
+	log.Printf("zmem: daemon listening on %s (pid %d)", listener.Addr(), os.Getpid())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -633,8 +635,9 @@ func runDaemonForeground(a *app, options daemonOptions) error {
 		return failf("daemon_failed", "daemon stopped with an error")
 	}
 	if closeErr != nil {
-		return failf("daemon_failed", "memory store could not be closed")
+		return failf("daemon_failed", "memory store could not be closed: %v", closeErr)
 	}
+	log.Printf("zmem: daemon stopped (pid %d)", os.Getpid())
 	return nil
 }
 

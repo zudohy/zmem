@@ -149,6 +149,10 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 		return domain.SourceEvent{}, false, fmt.Errorf("%w: namespace is empty", ErrInvalidNamespace)
 	}
 	agentID := strings.TrimSpace(input.AgentID)
+	sessionID := strings.TrimSpace(input.SessionID)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(input.Metadata["session_id"])
+	}
 	idempotencyKey := strings.TrimSpace(input.IdempotencyKey)
 
 	id := strings.TrimSpace(input.ID)
@@ -175,6 +179,10 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 		clock = a.Now
 	}
 	recordedAt := clock().UTC()
+	if occurredAt == nil {
+		fallback := recordedAt
+		occurredAt = &fallback
+	}
 
 	var (
 		stored  domain.SourceEvent
@@ -244,7 +252,7 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			ContentHash:     hex.EncodeToString(hash[:]),
 			IdempotencyKey:  idempotencyKey,
 			Trust:           trust,
-			SessionID:       strings.TrimSpace(input.SessionID),
+			SessionID:       sessionID,
 			RunID:           strings.TrimSpace(input.RunID),
 			ParentEventID:   strings.TrimSpace(input.ParentEventID),
 			Bytes:           int64(len(redactedContent)),

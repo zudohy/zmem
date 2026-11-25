@@ -38,6 +38,53 @@ func FuseRRF(fts []Hit, entity []EntityHit) []FusedHit {
 	return fuseRRF(fts, entity, RRFK)
 }
 
+// LaneWeights scales each lane's RRF contribution (design V2.1 §3.2). A zero
+// field means 1.0, so the zero value reproduces the unweighted behavior the
+// golden set was built on.
+type LaneWeights struct {
+	FTS    float64
+	Entity float64
+}
+
+func (w LaneWeights) fts() float64 {
+	if w.FTS <= 0 {
+		return 1
+	}
+	return w.FTS
+}
+
+func (w LaneWeights) entity() float64 {
+	if w.Entity <= 0 {
+		return 1
+	}
+	return w.Entity
+}
+
+// FuseRRFWeighted fuses with per-lane weights; it exists so operators can
+// tune lane influence without forking the fusion code.
+func FuseRRFWeighted(fts []Hit, entity []EntityHit, weights LaneWeights) []FusedHit {
+	fused := fuseRRF(fts, entity, RRFK)
+	if weights.fts() == 1 && weights.entity() == 1 {
+		return fused
+	}
+	for i := range fused {
+		if fused[i].Details.FTSRank > 0 {
+			fused[i].Details.FTSContribution *= weights.fts()
+		}
+		if fused[i].Details.EntityRank > 0 {
+			fused[i].Details.EntityContribution *= weights.entity()
+		}
+		fused[i].Score = fused[i].Details.FTSContribution + fused[i].Details.EntityContribution
+	}
+	sort.Slice(fused, func(i, j int) bool {
+		if fused[i].Score == fused[j].Score {
+			return fused[i].Atom.ID < fused[j].Atom.ID
+		}
+		return fused[i].Score > fused[j].Score
+	})
+	return fused
+}
+
 // fuseRRF is the k-parameter variant used by FuseRRF and by tests that need a
 // different smoothing constant.
 func fuseRRF(fts []Hit, entity []EntityHit, k int) []FusedHit {
@@ -80,10 +127,12 @@ func fuseRRF(fts []Hit, entity []EntityHit, k int) []FusedHit {
 }
 
 // HybridSearcher runs both retrieval lanes over the same query and fuses their
-// ranked hits.
+// ranked hits. Weights optionally scales lane contributions; the zero value
+// keeps the golden-set ranking.
 type HybridSearcher struct {
-	FTS    *FTSLane
-	Entity *EntityLane
+	FTS     *FTSLane
+	Entity  *EntityLane
+	Weights LaneWeights
 }
 
 // NewHybridSearcher returns a searcher wired to FTS and entity lanes over s.
@@ -109,6 +158,9 @@ func (h *HybridSearcher) Search(ctx context.Context, query string, filter Filter
 	entityHits, err := h.Entity.Search(ctx, query, filter)
 	if err != nil {
 		return nil, err
+	}
+	if h.Weights != (LaneWeights{}) {
+		return FuseRRFWeighted(ftsHits, entityHits, h.Weights), nil
 	}
 	return FuseRRF(ftsHits, entityHits), nil
 }

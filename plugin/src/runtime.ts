@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { spoolDrain, spoolPush, spoolReplace, type SpoolEntry } from "./spool";
+
 export const REQUEST_TIMEOUT_MS = 5_000;
 export const DEFAULT_MEMORY_HOME = ".zmem";
 export const RUNTIME_FILE = "runtime.json";
@@ -268,15 +270,33 @@ async function request<T>(
     init.body = JSON.stringify(options.body);
   }
 
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl(runtime.addr)}${options.path}`, init);
-  } catch {
+  let response: Response | undefined;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(`${baseUrl(runtime.addr)}${options.path}`, init);
+      lastError = undefined;
+      break;
+    } catch (error) {
+      lastError = error;
+      // One retry on a fresh connection: pooled sockets can go stale across
+      // daemon restarts, and the daemon must tolerate its own maintenance.
+    }
+  }
+  if (response === undefined) {
+    await spoolPush(runtime.home, {
+      method: options.method,
+      path: options.path,
+      body: options.body,
+      queued_at: Date.now(),
+    });
     throw new MemoryPluginError(
       "daemon_unavailable",
       "memory daemon is unavailable",
     );
   }
+
+  await spoolFlush(runtime);
 
   let text: string;
   try {
@@ -319,6 +339,41 @@ async function request<T>(
     );
   }
   return parsed as T;
+}
+
+async function spoolFlush(runtime: ResolvedRuntime): Promise<void> {
+  const pending = await spoolDrain(runtime.home);
+  if (pending.length === 0) {
+    return;
+  }
+  const remaining: SpoolEntry[] = [];
+  for (const entry of pending) {
+    if (remaining.length > 0) {
+      remaining.push(entry);
+      continue;
+    }
+    try {
+      const init: RequestInit = {
+        method: entry.method,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${runtime.token}`,
+        },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      };
+      if (entry.body !== undefined) {
+        init.body = JSON.stringify(entry.body);
+      }
+      const replayed = await fetch(`${baseUrl(runtime.addr)}${entry.path}`, init);
+      if (!replayed.ok) {
+        remaining.push(entry);
+      }
+    } catch {
+      remaining.push(entry);
+    }
+  }
+  await spoolReplace(runtime.home, remaining);
 }
 
 function compact(input: Record<string, unknown>): Record<string, unknown> {

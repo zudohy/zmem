@@ -28,9 +28,16 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 	for index, candidate := range result.Atoms {
 		span := strings.TrimSpace(candidate.SourceSpan)
 		start := strings.Index(event.Content, span)
-		if span == "" || start < 0 {
+		if span != "" && start < 0 {
+			span = ""
+			start = -1
+		}
+		if span == "" && strings.TrimSpace(candidate.Operation) == "" {
 			rejected++
 			continue
+		}
+		if start < 0 {
+			start = 0
 		}
 		subject, err := s.ensureLLMEntity(ctx, agent.NamespaceID, candidate.Subject, "")
 		if err != nil {
@@ -79,11 +86,32 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 			RecordedAt: event.RecordedAt,
 		}
 		atom.RootID = atom.ID
-		committed, err := s.store.CommitAtom(ctx, atom)
-		if err != nil {
-			return nil, rejected, err
+		switch strings.ToLower(strings.TrimSpace(candidate.Operation)) {
+		case "delete":
+			validTo := parseDate(candidate.ValidTo)
+			if validTo == nil {
+				fallback := s.now()
+				validTo = &fallback
+			}
+			if err := s.store.InvalidateAtom(ctx, candidate.RefID, agent.NamespaceID, *validTo, candidate.Text); err != nil {
+				rejected++
+				continue
+			}
+			results = append(results, store.AtomCommitResult{Atom: domain.Atom{ID: candidate.RefID}})
+		case "update":
+			updated, err := s.store.SupersedeAtom(ctx, candidate.RefID, atom, agent.ID)
+			if err != nil {
+				rejected++
+				continue
+			}
+			results = append(results, store.AtomCommitResult{Atom: updated, SupersededID: candidate.RefID})
+		default:
+			committed, err := s.store.CommitAtom(ctx, atom)
+			if err != nil {
+				return nil, rejected, err
+			}
+			results = append(results, committed)
 		}
-		results = append(results, committed)
 	}
 
 	for index, edge := range result.Edges {

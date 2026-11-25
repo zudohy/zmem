@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"zmem/internal/domain"
 )
@@ -95,6 +96,30 @@ func (s *Store) CommitAtomBatch(ctx context.Context, add []domain.Atom, removeID
 	return results, nil
 }
 
+// defaultExpiresAt assigns the per-kind TTL horizon when the caller left
+// ExpiresAt unset: preference 180d, task 30d, everything else (decision
+// included) has no default horizon and lives until superseded or pruned.
+func defaultExpiresAt(atom domain.Atom) *time.Time {
+	if atom.ExpiresAt != nil {
+		return atom.ExpiresAt
+	}
+	var horizon time.Duration
+	switch atom.Kind {
+	case domain.KindPreference:
+		horizon = 180 * 24 * time.Hour
+	case domain.KindTask:
+		horizon = 30 * 24 * time.Hour
+	default:
+		return nil
+	}
+	base := atom.RecordedAt
+	if base.IsZero() {
+		base = time.Now().UTC()
+	}
+	expires := base.UTC().Add(horizon)
+	return &expires
+}
+
 // commitAtomTx is the transaction body behind CommitAtom and CommitAtomBatch.
 // It resets caller identity/lifecycle fields, then resolves exact-hash dedup,
 // canonical-claim dedup, single-cardinality supersede, or multi-cardinality
@@ -114,6 +139,7 @@ func commitAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (AtomCommit
 	atom.SupersededBy = ""
 	atom.SingleSlot = ""
 	atom.Normalize()
+	atom.ExpiresAt = defaultExpiresAt(atom)
 	if err := atom.Validate(); err != nil {
 		return AtomCommitResult{}, err
 	}

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -12,12 +13,19 @@ const redactionTotalKey = "total"
 
 // redactionPattern is one compiled secret pattern plus its stable replacement
 // marker. Patterns are compiled when the Redactor is built and only read by
-// Redact, so the regexp engine's concurrency guarantees apply.
+// Redact, so the regexp engine's concurrency guarantees apply. strong
+// patterns also apply inside code fences; weak ones (api_key assignments)
+// stay outside so teaching examples like `api_key = "placeholder"` survive.
 type redactionPattern struct {
 	name        string
 	re          *regexp.Regexp
 	replacement string
+	strong      bool
 }
+
+// codeFenceRE matches fenced code blocks so the redactor can treat their
+// contents differently from prose.
+var codeFenceRE = regexp.MustCompile("(?s)```.*?```")
 
 // Redactor removes secrets from text and reports how many matches each pattern
 // produced. The report deliberately contains only pattern names and decimal
@@ -41,27 +49,35 @@ func NewRedactor() *Redactor {
 				name: "private_key",
 				re: regexp.MustCompile(
 					`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
+				strong: true,
 			},
 			{
-				name: "openai_key",
-				re:   regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`),
+				name:   "openai_key",
+				re:     regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`),
+				strong: true,
 			},
 			{
-				name: "aws_access_key",
-				re:   regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
+				name:   "aws_access_key",
+				re:     regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
+				strong: true,
 			},
 			{
-				name: "github_token",
-				re:   regexp.MustCompile(`\bghp_[A-Za-z0-9]{20,}\b`),
+				name:   "github_token",
+				re:     regexp.MustCompile(`\bghp_[A-Za-z0-9]{20,}\b`),
+				strong: true,
 			},
 			{
-				name: "bearer_token",
-				re:   regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}`),
+				name:   "bearer_token",
+				re:     regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}`),
+				strong: true,
 			},
 			{
+				// Assignment-shaped matches stay prose-only: inside code they
+				// fire on placeholders and corrupt the example.
 				name: "api_key",
 				re: regexp.MustCompile(
 					`(?i)\b(?:api[_-]?key|apikey)\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{4,}["']?`),
+				strong: false,
 			},
 		},
 	}
@@ -116,8 +132,41 @@ func (r *Redactor) Redact(text string) (string, map[string]string) {
 	copy(patterns, r.patterns)
 	r.mu.RUnlock()
 
+	redacted := redactWithFences(text, patterns, report)
+	report[redactionTotalKey] = strconv.Itoa(reportTotal(report))
+	return redacted, report
+}
+
+// redactWithFences applies every pattern to prose and only strong patterns
+// inside code fences, so secrets in code still die while code examples keep
+// their placeholder assignments. An unclosed trailing fence is treated as
+// prose, which errs toward redaction rather than leaking.
+func redactWithFences(text string, patterns []redactionPattern, report map[string]string) string {
+	fences := codeFenceRE.FindAllStringIndex(text, -1)
+	if len(fences) == 0 {
+		return applyPatterns(text, patterns, report)
+	}
+	var b strings.Builder
+	cursor := 0
+	for _, span := range fences {
+		b.WriteString(applyPatterns(text[cursor:span[0]], patterns, report))
+		inside := make([]redactionPattern, 0, len(patterns))
+		for _, pattern := range patterns {
+			if pattern.strong {
+				inside = append(inside, pattern)
+			}
+		}
+		b.WriteString(applyPatterns(text[span[0]:span[1]], inside, report))
+		cursor = span[1]
+	}
+	b.WriteString(applyPatterns(text[cursor:], patterns, report))
+	return b.String()
+}
+
+// applyPatterns runs every pattern over one segment and accumulates counts
+// into the shared report.
+func applyPatterns(text string, patterns []redactionPattern, report map[string]string) string {
 	redacted := text
-	total := 0
 	for _, pattern := range patterns {
 		count := 0
 		redacted = pattern.re.ReplaceAllStringFunc(redacted, func(string) string {
@@ -125,12 +174,27 @@ func (r *Redactor) Redact(text string) (string, map[string]string) {
 			return pattern.replacement
 		})
 		if count > 0 {
-			report[pattern.name] = strconv.Itoa(count)
-			total += count
+			previous, _ := strconv.Atoi(report[pattern.name])
+			report[pattern.name] = strconv.Itoa(previous + count)
 		}
 	}
-	report[redactionTotalKey] = strconv.Itoa(total)
-	return redacted, report
+	return redacted
+}
+
+// reportTotal sums the per-pattern entries, ignoring the stale total.
+func reportTotal(report map[string]string) int {
+	total := 0
+	for name, raw := range report {
+		if name == redactionTotalKey {
+			continue
+		}
+		count, err := strconv.Atoi(raw)
+		if err != nil {
+			continue
+		}
+		total += count
+	}
+	return total
 }
 
 // mergeCounts adds the per-pattern counts from src into dst, ignoring each

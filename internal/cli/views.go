@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"zmem/internal/domain"
+	"zmem/internal/export"
 	"zmem/internal/retrieval"
 )
 
@@ -190,9 +191,17 @@ type exportResponse struct {
 }
 
 type importResponse struct {
-	Imported      bool             `json:"imported"`
-	SchemaVersion int              `json:"schema_version"`
-	Counts        map[string]int64 `json:"counts"`
+	Imported      bool                   `json:"imported"`
+	SchemaVersion int                    `json:"schema_version"`
+	Counts        map[string]int64       `json:"counts"`
+	Merged        bool                   `json:"merged,omitempty"`
+	DryRun        bool                   `json:"dry_run,omitempty"`
+	Inserted      int                    `json:"inserted,omitempty"`
+	Skipped       int                    `json:"skipped,omitempty"`
+	Superseded    int                    `json:"superseded,omitempty"`
+	Failed        int                    `json:"failed,omitempty"`
+	BackupPath    string                 `json:"backup_path,omitempty"`
+	Conflicts     []export.MergeConflict `json:"conflicts,omitempty"`
 }
 
 type pendingCandidateJSON struct {
@@ -229,6 +238,8 @@ type pruneResponse struct {
 	DBBytesAfter      int64             `json:"db_bytes_after"`
 	Vacuumed          bool              `json:"vacuumed"`
 	VacuumError       string            `json:"vacuum_error,omitempty"`
+	BackupsPruned     int               `json:"backups_pruned,omitempty"`
+	BackupError       string            `json:"backup_error,omitempty"`
 	Capture           *capturePruneJSON `json:"capture,omitempty"`
 }
 

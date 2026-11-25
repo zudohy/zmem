@@ -6,8 +6,45 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 )
+
+// PruneBackups removes "<db>.bak-*" files in dir, keeping the newest keep by
+// modification time. It never touches the live database and returns the
+// number of files removed.
+func PruneBackups(dir, base string, keep int) (int, error) {
+	if keep < 0 {
+		keep = 0
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, base+".bak-*"))
+	if err != nil {
+		return 0, fmt.Errorf("store: glob backups: %w", err)
+	}
+	type backupFile struct {
+		path string
+		mod  time.Time
+	}
+	files := make([]backupFile, 0, len(matches))
+	for _, path := range matches {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		files = append(files, backupFile{path: path, mod: info.ModTime()})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	removed := 0
+	for i := keep; i < len(files); i++ {
+		if err := os.Remove(files[i].path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return removed, fmt.Errorf("store: remove backup %s: %w", files[i].path, err)
+		}
+		removed++
+	}
+	return removed, nil
+}
 
 // IntegrityCheck runs PRAGMA integrity_check on the store and returns a
 // *IntegrityError when SQLite does not answer "ok".

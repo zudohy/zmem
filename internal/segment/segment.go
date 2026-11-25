@@ -50,10 +50,35 @@ func Tokenize(text string) string {
 
 func TokenizeQuery(query string) string {
 	query = strings.TrimSpace(query)
-	if query == "" || !HasCJK(query) {
+	if query == "" {
 		return query
 	}
-	return Tokenize(query)
+	// CJK queries keep their implicit AND semantics for precision. Latin
+	// queries pass through untouched so FTS syntax (quotes, AND/OR) keeps
+	// working — except camelCase queries, whose document side now splits into
+	// whole + sub-words; matching ANY part is the intent, so the parts OR
+	// together (AND would demand the whole word, which the doc rarely keeps).
+	if HasCJK(query) {
+		return Tokenize(query)
+	}
+	if hasCamelBoundaries(query) {
+		tokens := strings.Fields(Tokenize(query))
+		if len(tokens) > 1 {
+			return "(" + strings.Join(tokens, " OR ") + ")"
+		}
+		return tokens[0]
+	}
+	return query
+}
+
+func hasCamelBoundaries(s string) bool {
+	runes := []rune(s)
+	for i := 1; i < len(runes); i++ {
+		if unicode.IsLower(runes[i-1]) && unicode.IsUpper(runes[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 func HasCJK(text string) bool {
@@ -66,9 +91,73 @@ func HasCJK(text string) bool {
 }
 
 func splitToken(token string) []string {
-	return strings.FieldsFunc(strings.ToLower(token), func(r rune) bool {
+	parts := strings.FieldsFunc(strings.ToLower(token), func(r rune) bool {
 		return !(unicode.IsLetter(r) || unicode.IsNumber(r) || isCJK(r))
 	})
+	// Case folding erases camelCase boundaries before tokenizing, so a query
+	// for one word of an identifier ("pruneflags") never reaches "TestPruneFlags".
+	// Recover the sub-words from the original token; the whole word is already
+	// present, so only genuinely multi-part runs add tokens.
+	for _, run := range latinRuns(token) {
+		if subs := splitCamelRun(run); len(subs) > 1 {
+			for _, sub := range subs {
+				parts = append(parts, strings.ToLower(sub))
+			}
+		}
+	}
+	return parts
+}
+
+// latinRuns extracts maximal latin letter/digit runs, dropping punctuation
+// and CJK so case structure survives for splitCamelRun.
+func latinRuns(token string) []string {
+	runes := []rune(token)
+	runs := make([]string, 0, 4)
+	start := -1
+	flush := func(end int) {
+		if start >= 0 && end > start {
+			runs = append(runs, string(runes[start:end]))
+		}
+		start = -1
+	}
+	for i, r := range runes {
+		if (unicode.IsLetter(r) || unicode.IsNumber(r)) && !isCJK(r) {
+			if start < 0 {
+				start = i
+			}
+			continue
+		}
+		flush(i)
+	}
+	flush(len(runes))
+	return runs
+}
+
+// splitCamelRun breaks one latin run at camelCase boundaries,
+// e.g. "TestPruneFlags" -> ["Test", "Prune", "Flags"]. A run without a
+// boundary comes back as a single element, which callers use to add nothing.
+func splitCamelRun(run string) []string {
+	runes := []rune(run)
+	var parts []string
+	start := 0
+	flush := func(end int) {
+		if end > start {
+			parts = append(parts, string(runes[start:end]))
+		}
+	}
+	for i := 1; i < len(runes); i++ {
+		prev, cur := runes[i-1], runes[i]
+		boundary := unicode.IsLower(prev) && unicode.IsUpper(cur)
+		if !boundary && unicode.IsUpper(prev) && unicode.IsUpper(cur) && i+1 < len(runes) {
+			boundary = unicode.IsLower(runes[i+1])
+		}
+		if boundary {
+			flush(i)
+			start = i
+		}
+	}
+	flush(len(runes))
+	return parts
 }
 
 func fallbackCut(text string) []string {

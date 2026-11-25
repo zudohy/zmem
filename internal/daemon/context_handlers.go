@@ -120,18 +120,26 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 			}
 		}
 	}
-	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(atoms)
+	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(orderCoreFirst(atoms))
 	if req.FallbackCore && block.UsedTokens == 0 {
 		coreAtoms, coreErr := s.contextCoreAtoms(r.Context(), agent, grants)
 		if coreErr != nil {
 			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
 			return
 		}
+		// An empty retrieval must not turn "recent memories" into undirected
+		// noise: keep only core atoms that share at least one query term.
+		coreAtoms = filterAtomsMatchingQuery(coreAtoms, query)
 		coreBlock := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(coreAtoms)
 		if coreBlock.UsedTokens > 0 {
 			block = coreBlock
 		}
 	}
+	accessIDs := make([]string, 0, len(atoms))
+	for _, atom := range atoms {
+		accessIDs = append(accessIDs, atom.ID)
+	}
+	s.noteAccess(accessIDs, agent.ID)
 	writeJSON(w, http.StatusOK, contextResponse{
 		Text:       block.Text,
 		UsedTokens: block.UsedTokens,
@@ -142,7 +150,26 @@ const (
 	contextQueryFallbackLimit = 4
 	contextCoreCandidateLimit = 24
 	contextCoreLimit          = 8
+	// coreImportanceThreshold rides an atom to the top of the injected block
+	// (design V2.1 §4 Core Blocks). Writing this high is reserved for the
+	// consolidation layer and operator tools; extraction never scores here.
+	coreImportanceThreshold = 0.9
 )
+
+// orderCoreFirst stable-partitions atoms so core blocks ride first while the
+// rest keep their retrieval rank.
+func orderCoreFirst(atoms []domain.Atom) []domain.Atom {
+	core := make([]domain.Atom, 0, len(atoms))
+	rest := make([]domain.Atom, 0, len(atoms))
+	for _, atom := range atoms {
+		if atom.Importance >= coreImportanceThreshold {
+			core = append(core, atom)
+			continue
+		}
+		rest = append(rest, atom)
+	}
+	return append(core, rest...)
+}
 
 var contextQueryStopTerms = map[string]struct{}{
 	"a": {}, "an": {}, "and": {}, "are": {}, "as": {}, "at": {}, "be": {},
@@ -154,6 +181,45 @@ var contextQueryStopTerms = map[string]struct{}{
 	"他们": {}, "这个": {}, "那个": {}, "一个": {}, "一下": {}, "直接": {},
 	"不会": {}, "没有": {}, "可以": {}, "需要": {}, "请问": {}, "里面": {},
 	"过程": {}, "对话": {},
+}
+
+// filterAtomsMatchingQuery keeps only atoms that share at least one
+// non-stopword term with the query, so an empty retrieval does not turn
+// "recent core memories" into undirected noise.
+func filterAtomsMatchingQuery(atoms []domain.Atom, query string) []domain.Atom {
+	terms := queryTerms(query)
+	if len(terms) == 0 {
+		return atoms
+	}
+	kept := make([]domain.Atom, 0, len(atoms))
+	for _, atom := range atoms {
+		text := strings.ToLower(atom.Text)
+		for term := range terms {
+			if strings.Contains(text, term) {
+				kept = append(kept, atom)
+				break
+			}
+		}
+	}
+	return kept
+}
+
+// queryTerms splits a query into lowercase, punctuation-stripped terms minus
+// stopwords. Substring containment is intentionally loose: the gate only has
+// to stop unrelated core atoms, not rank them.
+func queryTerms(query string) map[string]struct{} {
+	terms := map[string]struct{}{}
+	for _, field := range strings.Fields(strings.ToLower(query)) {
+		term := strings.Trim(field, ".,;:!?()[]{}<>\"'`~*｜|、，。；：！？（）")
+		if len(term) < 2 {
+			continue
+		}
+		if _, stop := contextQueryStopTerms[term]; stop {
+			continue
+		}
+		terms[term] = struct{}{}
+	}
+	return terms
 }
 
 // contextFusedHits first tries the complete user query, then short token
@@ -283,15 +349,16 @@ func (s *Server) handleToolError(w http.ResponseWriter, r *http.Request, agent a
 
 	redacted, _ := pipeline.NewRedactor().Redact(content)
 	// The event keeps a bounded full body so a failure can be re-read later; the
-	// atom keeps only the text cap its own validation enforces.
-	redacted = strings.TrimSpace(truncateRunes(redacted, maxToolErrorBodyRunes))
+	// atom keeps only the text cap its own validation enforces. Both keep head
+	// and tail: failure diagnostics live at the end of traces.
+	redacted = strings.TrimSpace(truncateRunesHeadTail(redacted, maxToolErrorBodyRunes))
 	if redacted == "" {
 		writeError(w, http.StatusBadRequest, "invalid_content", "content must not be empty")
 		return
 	}
 	// The atom only needs the failure pattern, not the whole payload; the full
 	// bounded body stays on the source event.
-	atomText := truncateRunes(redacted, maxToolErrorAtomRunes)
+	atomText := truncateRunesHeadTail(redacted, maxToolErrorAtomRunes)
 
 	now := s.currentTime()
 
@@ -418,4 +485,23 @@ func truncateRunes(value string, limit int) string {
 		return value
 	}
 	return string([]rune(value)[:limit])
+}
+
+// truncateRunesHeadTail keeps the head and the tail of an over-long value.
+// Stack traces and test failures put the root cause at the end, so a head-only
+// cut would keep the banner and lose the diagnosis.
+func truncateRunesHeadTail(value string, limit int) string {
+	runes := []rune(value)
+	if limit <= 0 || len(runes) <= limit {
+		return value
+	}
+	marker := fmt.Sprintf("\n[... truncated %d runes ...]\n", len(runes)-limit)
+	markerRunes := []rune(marker)
+	keep := limit - len(markerRunes)
+	if keep < 1 {
+		keep = 1
+	}
+	head := keep / 2
+	tail := keep - head
+	return string(runes[:head]) + marker + string(runes[len(runes)-tail:])
 }

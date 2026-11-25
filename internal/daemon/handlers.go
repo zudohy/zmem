@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"zmem/internal/config"
 	"zmem/internal/domain"
@@ -268,7 +269,9 @@ func (s *Server) handleEventCreate(w http.ResponseWriter, r *http.Request, agent
 	if created {
 		s.recordCaptureActivity(r.Context(), agent, stored)
 	}
-	if created && req.Extract && s.llm != nil {
+	// Cost gate (N1): extraction is one LLM call per event, so very short
+	// prompts are not worth the spend; the raw event is stored regardless.
+	if created && req.Extract && s.llm != nil && utf8.RuneCountInString(stored.Content) >= minExtractRunes {
 		s.enqueueExtraction(stored, agent)
 	}
 
@@ -534,6 +537,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 			Decay:     decayViewOf(hit.Decay),
 		})
 	}
+	accessIDs := make([]string, 0, len(hits))
+	for _, hit := range hits {
+		accessIDs = append(accessIDs, hit.ID)
+	}
+	s.noteAccess(accessIDs, agent.ID)
 	writeJSON(w, http.StatusOK, struct {
 		Hits []searchHitView `json:"hits"`
 	}{Hits: hits})
@@ -588,6 +596,24 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request, agent auth
 		}
 		force = parsed
 	}
+	merge := false
+	if raw := strings.TrimSpace(r.URL.Query().Get("merge")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_parameter", "merge must be true or false")
+			return
+		}
+		merge = parsed
+	}
+	dryRun := false
+	if raw := strings.TrimSpace(r.URL.Query().Get("dry_run")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_parameter", "dry_run must be true or false")
+			return
+		}
+		dryRun = parsed
+	}
 
 	tempFile, err := os.CreateTemp("", "zmem-import-*.mem")
 	if err != nil {
@@ -605,6 +631,20 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request, agent auth
 	}
 	if written > s.importMaxBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "import body exceeds the configured limit")
+		return
+	}
+
+	// Merging is additive: it runs against the live store and never closes it.
+	if merge {
+		if !s.requireOperator(w, agent) {
+			return
+		}
+		report, mergeErr := export.Merge(r.Context(), s.store, tempPath, export.MergeOptions{DryRun: dryRun, Actor: agent.ID})
+		if mergeErr != nil {
+			writeError(w, http.StatusBadRequest, "import_failed", mergeErr.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, report)
 		return
 	}
 

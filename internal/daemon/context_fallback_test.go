@@ -16,6 +16,8 @@ func TestContextFallsBackWhenOversizedHitsAreDropped(t *testing.T) {
 	seedRESTTenants(t, st)
 	insertContextTestAtom(t, st, "fallback-huge", "huge-unique-token "+strings.Repeat("x ", 1500),
 		restTestNow.Add(-time.Hour))
+	insertContextTestAtom(t, st, "fallback-match", "huge-unique-token narrowed result",
+		restTestNow.Add(-30*time.Minute))
 	for i := 0; i < 25; i++ {
 		insertContextTestAtom(t, st, "fallback-small-"+string(rune('a'+i)),
 			"fallback atom "+string(rune('a'+i)), restTestNow.Add(time.Duration(i)*time.Minute))
@@ -44,11 +46,11 @@ func TestContextFallsBackWhenOversizedHitsAreDropped(t *testing.T) {
 		t.Fatalf("POST /v1/context status = %d, want 200 (body %s)", status, body)
 	}
 	assembled := decodeBody[contextEnvelope](t, body)
-	if assembled.UsedTokens == 0 {
-		t.Fatalf("fallback context is empty: %#v", assembled)
+	if !strings.Contains(assembled.Text, "huge-unique-token narrowed result") {
+		t.Fatalf("fallback context did not include the overlapping atom: %q", assembled.Text)
 	}
-	if !strings.Contains(assembled.Text, "fallback atom") {
-		t.Fatalf("fallback context did not include a small recent atom: %q", assembled.Text)
+	if strings.Contains(assembled.Text, "fallback atom ") {
+		t.Fatalf("fallback context injected query-unrelated atoms: %q", assembled.Text)
 	}
 }
 

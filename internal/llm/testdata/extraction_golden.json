@@ -1,0 +1,94 @@
+[
+  {
+    "name": "plain insert keeps only spans proven by the source",
+    "content": "用户 Alice 喜欢深色模式，项目使用 SQLite",
+    "response": {
+      "entities": [{"name": "Alice", "type": "person"}],
+      "edges": [],
+      "atoms": [
+        {
+          "text": "Alice 喜欢深色模式",
+          "kind": "preference",
+          "subject": "Alice",
+          "predicate": "prefers",
+          "object": "深色模式",
+          "source_span": "Alice 喜欢深色模式",
+          "confidence": 0.9
+        },
+        {
+          "text": "项目使用 SQLite",
+          "kind": "fact",
+          "subject": "项目",
+          "predicate": "uses",
+          "object": "SQLite",
+          "source_span": "项目使用 SQLite",
+          "confidence": 0.8
+        },
+        {
+          "text": "凭空编造的事实",
+          "kind": "fact",
+          "subject": "x",
+          "predicate": "y",
+          "object": "z",
+          "source_span": "不在原文中",
+          "confidence": 0.9
+        }
+      ]
+    },
+    "want_kept": ["Alice 喜欢深色模式", "项目使用 SQLite"],
+    "want_ops": ["", ""]
+  },
+  {
+    "name": "update and delete carry ref_id without a span",
+    "content": "我现在住在巴黎，之前住在柏林",
+    "response": {
+      "entities": [],
+      "edges": [],
+      "atoms": [
+        {
+          "text": "用户住在巴黎",
+          "kind": "fact",
+          "subject": "用户",
+          "predicate": "lives_in",
+          "object": "巴黎",
+          "operation": "update",
+          "ref_id": "atom-berlin-1",
+          "valid_from": "2026-11-25"
+        },
+        {
+          "text": "用户住在柏林",
+          "kind": "fact",
+          "subject": "用户",
+          "predicate": "lives_in",
+          "object": "柏林",
+          "operation": "delete",
+          "ref_id": "atom-berlin-1",
+          "valid_to": "2026-11-25"
+        }
+      ]
+    },
+    "want_kept": ["用户住在巴黎", "用户住在柏林"],
+    "want_ops": ["update", "delete"]
+  },
+  {
+    "name": "operation without ref_id demotes to insert and must prove a span",
+    "content": "简短的输入",
+    "response": {
+      "entities": [],
+      "edges": [],
+      "atoms": [
+        {
+          "text": "没有引用的更新",
+          "kind": "fact",
+          "subject": "a",
+          "predicate": "b",
+          "object": "c",
+          "operation": "update",
+          "source_span": "没有引用的更新"
+        }
+      ]
+    },
+    "want_kept": [],
+    "want_ops": []
+  }
+]

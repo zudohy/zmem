@@ -2,6 +2,7 @@ package retrieval
 
 import (
 	"strings"
+	"time"
 	"unicode"
 
 	"zmem/internal/domain"
@@ -22,6 +23,9 @@ const (
 const (
 	defaultContextTokenBudget     = 1200
 	defaultNearDuplicateThreshold = 0.85
+	// staleAfterDays marks older atoms with [stale?] so the model weighs
+	// provenance instead of silently blending old and new facts.
+	staleAfterDays = 90
 )
 
 // ContextBuilder assembles ranked atoms into a compact prompt block. It is
@@ -90,7 +94,10 @@ func (b *ContextBuilder) BuildAtoms(atoms []domain.Atom) ContextBlock {
 
 	budget, maxAtoms, threshold, countTokens := b.contextSettings()
 
-	kept, duplicates := dedupeContextAtoms(atoms, threshold)
+	kept, slotDropped := collapseSingleSlotAtoms(atoms)
+	block.DroppedAtomIDs = append(block.DroppedAtomIDs, slotDropped...)
+
+	kept, duplicates := dedupeContextAtoms(kept, threshold)
 	block.DroppedAtomIDs = append(block.DroppedAtomIDs, duplicates...)
 
 	groups := groupContextAtoms(kept)
@@ -305,10 +312,69 @@ func renderContextGroup(group contextGroup) string {
 	return rendered.String()
 }
 
-// renderContextAtom renders a trusted atom as a bullet with a drill-down source
-// reference. The full source content is never inlined.
+// collapseSingleSlotAtoms keeps only the newest version of every single-slot
+// predicate so contradictory old values are never co-injected.
+func collapseSingleSlotAtoms(atoms []domain.Atom) ([]domain.Atom, []string) {
+	type slotEntry struct {
+		atom   domain.Atom
+		serial int
+	}
+	best := make(map[string]slotEntry, len(atoms))
+	dropped := make([]string, 0)
+	for i, atom := range atoms {
+		key := atom.SingleSlot
+		if key == "" {
+			continue
+		}
+		entry, ok := best[key]
+		newer := !ok || atom.RecordedAt.After(entry.atom.RecordedAt) ||
+			(atom.RecordedAt.Equal(entry.atom.RecordedAt) && atom.Version > entry.atom.Version)
+		if ok && newer {
+			dropped = append(dropped, entry.atom.ID)
+		}
+		if newer {
+			best[key] = slotEntry{atom: atom, serial: i}
+		} else {
+			dropped = append(dropped, atom.ID)
+		}
+	}
+	if len(dropped) == 0 {
+		return atoms, nil
+	}
+	droppedSet := make(map[string]struct{}, len(dropped))
+	for _, id := range dropped {
+		droppedSet[id] = struct{}{}
+	}
+	kept := make([]domain.Atom, 0, len(atoms)-len(dropped))
+	for _, atom := range atoms {
+		if _, gone := droppedSet[atom.ID]; !gone {
+			kept = append(kept, atom)
+		}
+	}
+	return kept, dropped
+}
+
+// contextProvenance renders the [date · trust] prefix plus a stale marker so
+// the model can tell old facts from new ones.
+func contextProvenance(atom domain.Atom) string {
+	if atom.RecordedAt.IsZero() {
+		return ""
+	}
+	marker := "[" + atom.RecordedAt.UTC().Format("2006-01-02")
+	if trust := string(atom.Trust); trust != "" {
+		marker += " · " + trust
+	}
+	marker += "]"
+	if time.Since(atom.RecordedAt) > staleAfterDays*24*time.Hour {
+		marker += " [stale?]"
+	}
+	return marker + " "
+}
+
+// renderContextAtom renders a trusted atom as a bullet with provenance and a
+// drill-down source reference. The full source content is never inlined.
 func renderContextAtom(atom domain.Atom) string {
-	line := "- " + atom.Text
+	line := "- " + contextProvenance(atom) + atom.Text
 	if source := atom.Evidence.SourceEventID; source != "" {
 		line += " (source:" + source + ")"
 	}
@@ -316,10 +382,10 @@ func renderContextAtom(atom domain.Atom) string {
 }
 
 // renderUntrustedContextAtom blockquotes every line of the atom so injected
-// text stays quoted data. The source reference is appended before splitting so
-// it lands on the final line and is quoted too.
+// text stays quoted data. Provenance rides along so untrusted facts still
+// carry their age and origin.
 func renderUntrustedContextAtom(atom domain.Atom) string {
-	body := atom.Text
+	body := contextProvenance(atom) + atom.Text
 	if source := atom.Evidence.SourceEventID; source != "" {
 		body += " (source:" + source + ")"
 	}

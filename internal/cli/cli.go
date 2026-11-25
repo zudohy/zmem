@@ -37,8 +37,9 @@ var (
 )
 
 const (
-	defaultNamespace = "default"
-	defaultAgent     = "main"
+	defaultNamespace  = "default"
+	defaultBackupKeep = 3
+	defaultAgent      = "main"
 	// defaultLimit mirrors the daemon and retrieval default search/list limit.
 	defaultLimit = 20
 	// maxCandidateLimit matches the daemon's candidate pool for visibility

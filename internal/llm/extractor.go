@@ -49,6 +49,11 @@ type Atom struct {
 	Importance float64  `json:"importance,omitempty"`
 	ValidFrom  string   `json:"valid_from,omitempty"`
 	ValidTo    string   `json:"valid_to,omitempty"`
+	// Operation refines an existing memory instead of inserting one:
+	// "update" merges into ref_id (old version superseded), "delete" closes
+	// ref_id's validity. Empty means a plain insert.
+	Operation string `json:"operation,omitempty"`
+	RefID     string `json:"ref_id,omitempty"`
 }
 
 type Result struct {
@@ -89,18 +94,37 @@ func (e *Extractor) Always() bool {
 }
 
 func (e *Extractor) Extract(ctx context.Context, content string) (Result, error) {
+	return e.Decide(ctx, content, "", nil)
+}
+
+// Candidate is one existing memory the decision pass may refine or retire.
+type Candidate struct {
+	ID        string `json:"id"`
+	Text      string `json:"text"`
+	Predicate string `json:"predicate"`
+}
+
+// Decide extracts memories like Extract and additionally reconciles them
+// with candidate memories: a returned atom may carry operation "update" or
+// "delete" plus ref_id pointing at a candidate. today anchors relative
+// dates (YYYY-MM-DD) so the model can fill valid_from/valid_to.
+func (e *Extractor) Decide(ctx context.Context, content, today string, candidates []Candidate) (Result, error) {
 	if e == nil {
 		return Result{}, errors.New("llm: extractor is nil")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	userContent := userPrompt(content)
+	if today != "" || len(candidates) > 0 {
+		userContent = decisionPrompt(content, today, candidates)
+	}
 	body := map[string]any{
 		"model":       e.config.Model,
 		"temperature": 0,
 		"messages": []map[string]string{
 			{"role": "system", "content": systemPrompt},
-			{"role": "user", "content": userPrompt(content)},
+			{"role": "user", "content": userContent},
 		},
 	}
 	payload, err := json.Marshal(body)
@@ -176,13 +200,25 @@ func validateResult(content string, result *Result) {
 		atom.Predicate = strings.TrimSpace(atom.Predicate)
 		atom.Object = strings.TrimSpace(atom.Object)
 		atom.SourceSpan = strings.TrimSpace(atom.SourceSpan)
+		atom.Operation = strings.ToLower(strings.TrimSpace(atom.Operation))
+		switch atom.Operation {
+		case "insert", "update", "delete":
+		default:
+			atom.Operation = ""
+		}
+		atom.RefID = strings.TrimSpace(atom.RefID)
+		if atom.Operation != "" && atom.RefID == "" {
+			atom.Operation = ""
+		}
 		if atom.Text == "" || atom.Subject == "" || atom.Predicate == "" || atom.Object == "" {
 			continue
 		}
 		if atom.Kind == "" {
 			atom.Kind = "note"
 		}
-		if atom.SourceSpan == "" || !strings.Contains(content, atom.SourceSpan) {
+		// Only plain inserts must prove themselves against the source text;
+		// update/delete operations act on existing memories instead.
+		if atom.Operation == "" && (atom.SourceSpan == "" || !strings.Contains(content, atom.SourceSpan)) {
 			continue
 		}
 		atoms = append(atoms, atom)
@@ -244,4 +280,35 @@ func userPrompt(content string) string {
 
 SOURCE:
 ` + content
+}
+
+func decisionPrompt(content, today string, candidates []Candidate) string {
+	var b strings.Builder
+	b.WriteString("今天是 ")
+	if today == "" {
+		today = time.Now().Format("2006-01-02")
+	}
+	b.WriteString(today)
+	b.WriteString("。系统中已有的相关记忆如下（id | 谓词 | 内容）：\n")
+	for _, candidate := range candidates {
+		fmt.Fprintf(&b, "- %s | %s | %s\n", candidate.ID, candidate.Predicate, candidate.Text)
+	}
+	b.WriteString(`
+请从下面的 SOURCE 中抽取 entities、edges 和 atoms，并与上面的已有记忆做决策。
+
+输出结构：与基础抽取相同，但 atoms 每项额外支持两个可选字段：
+  "operation": "update" 或 "delete"（缺省表示新增）
+  "ref_id":    被更新或被废止的已有记忆 id
+
+决策规则：
+1. SOURCE 中的事实与某条已有记忆矛盾时，输出 operation="delete" + ref_id，valid_to 默认今天；
+2. SOURCE 中的事实补全或修正某条已有记忆时，输出 operation="update" + ref_id，输出修正后的完整内容；
+3. 无关或拿不准时输出新增 atom，不要乱挂 ref_id；
+4. update/delete 的 source_span 可以为空；新增 atom 的 source_span 必须是原文精确子串；
+5. 相对时间（"上周""下次发布前"）以今天为锚点换算成 YYYY-MM-DD。
+
+SOURCE:
+`)
+	b.WriteString(content)
+	return b.String()
 }
