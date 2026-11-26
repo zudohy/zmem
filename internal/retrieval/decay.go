@@ -17,17 +17,24 @@ const (
 	decaySpan            = decayMaxMultiplier - decayMinMultiplier
 )
 
+// CoreImportanceThreshold is the importance at and above which an atom is a
+// core block (V3.3 §2): pinned in injection order and exempt from decay, so
+// time cannot demote a memory the consolidation layer promoted.
+const CoreImportanceThreshold = 0.9
+
 // DecayDetails explains one atom's recency adjustment. Reference is the instant
 // the decay age is measured from; Days is the clamped age; HalfLifeDays is the
 // configured half-life; Multiplier is the factor applied to the base score.
 // Neutral reports that the atom carried no access statistics, so Multiplier is
-// exactly 1.0 and the base score is unchanged.
+// exactly 1.0 and the base score is unchanged. Core reports the core-block
+// exemption (V3.3 §2): importance at or above the threshold skips decay.
 type DecayDetails struct {
 	Reference    time.Time
 	Days         float64
 	HalfLifeDays float64
 	Multiplier   float64
 	Neutral      bool
+	Core         bool
 }
 
 // DecayScorer applies query-time recency decay. It never writes to an atom:
@@ -55,6 +62,14 @@ func NewDecayScorer(halfLife time.Duration) *DecayScorer {
 // references clamp Days to zero, so the multiplier tops out at 1.5.
 func (s *DecayScorer) Score(atom domain.Atom) DecayDetails {
 	halfLifeDays := s.halfLifeDays()
+
+	if atom.Importance >= CoreImportanceThreshold {
+		return DecayDetails{
+			HalfLifeDays: halfLifeDays,
+			Multiplier:   1.0,
+			Core:         true,
+		}
+	}
 
 	var reference time.Time
 	switch {

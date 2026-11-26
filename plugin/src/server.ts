@@ -1,5 +1,6 @@
 import { tool } from "@opencode-ai/plugin";
-import { registerMemoryHooksV2, type V2SessionHookContext } from "./v2-hooks";
+import { createV2Adapter } from "./host-adapter";
+import { type V2SessionHookContext } from "./v2-hooks";
 import { writeHostProbe } from "./probe";
 import { configureTrace, pluginTrace } from "./trace";
 import { tools } from "./tools";
@@ -50,17 +51,18 @@ function resultContent(result: unknown): string {
 async function initialize(context: V2PluginContext): Promise<void> {
   configureTrace();
   pluginTrace("setup_start", { hostVersion: context?.app?.version ?? "" });
+  const adapter = createV2Adapter(context);
   try {
-    writeHostProbe(context?.app?.version);
-    pluginTrace("probe_written");
+    writeHostProbe(context?.app?.version, process.env, adapter.capabilities().assistantStream);
+    pluginTrace("probe_written", { capabilities: adapter.capabilities() });
   } catch {
     pluginTrace("probe_failed");
     console.error("[zmem] capability probe could not be written");
   }
 
   // Hooks first: on OpenCode 2.2.1, session hooks registered after
-  // tool.transform are not invoked. The v2 types omit session/tool hooks.
-  const registration = await registerMemoryHooksV2(context);
+  // tool.transform are not invoked. The adapter owns the host mechanics.
+  const registration = await adapter.register();
   pluginTrace("hooks_registered", {
     registered: registration.registered,
     unavailable: registration.unavailable,

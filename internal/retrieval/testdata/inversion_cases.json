@@ -1,0 +1,17 @@
+[
+  {
+    "name": "preference outranks trivia at close base scores",
+    "high": { "id": "pref", "importance": 0.9, "base": 0.0156 },
+    "low": { "id": "trivia", "importance": 0.1, "base": 0.0164 }
+  },
+  {
+    "name": "decision edges out chatter",
+    "high": { "id": "decision", "importance": 0.8, "base": 0.0155 },
+    "low": { "id": "chatter", "importance": 0.2, "base": 0.0160 }
+  },
+  {
+    "name": "task beats observation",
+    "high": { "id": "task", "importance": 0.7, "base": 0.0150 },
+    "low": { "id": "obs", "importance": 0.3, "base": 0.0155 }
+  }
+]

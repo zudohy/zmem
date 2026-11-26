@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -112,6 +113,25 @@ type rowScanner interface {
 // Admitted content is always trust=user. ContentHash is the lowercase hex
 // SHA-256 of the redacted content. RecordedAt is Now() in UTC; OccurredAt is
 // preserved.
+// truncateContentRunes keeps the head and tail of an over-long event under
+// the rune cap, mirroring the result-body truncation so both capture paths
+// behave the same way. It returns the truncated text and the removed count.
+func truncateContentRunes(content string, limit int) (string, int) {
+	runes := []rune(content)
+	if len(runes) <= limit {
+		return content, 0
+	}
+	marker := fmt.Sprintf("\n[... truncated %d runes ...]\n", len(runes)-limit)
+	markerRunes := []rune(marker)
+	keep := limit - len(markerRunes)
+	if keep < 1 {
+		keep = 1
+	}
+	head := keep / 2
+	tail := keep - head
+	return string(runes[:head]) + marker + string(runes[len(runes)-tail:]), len(runes) - keep
+}
+
 func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.SourceEvent, bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -129,8 +149,14 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 	if contentRunes < minRunes {
 		return domain.SourceEvent{}, false, fmt.Errorf("%w: got %d runes, minimum %d", ErrTooShort, contentRunes, minRunes)
 	}
+	truncatedRunes := 0
 	if contentRunes > maxRunes {
-		return domain.SourceEvent{}, false, fmt.Errorf("%w: got %d runes, maximum %d", ErrTooLong, contentRunes, maxRunes)
+		// F3: store an over-long event truncated instead of rejecting it, so
+		// a long prompt keeps its capture even when only its ends matter.
+		var removed int
+		trimmed, removed = truncateContentRunes(trimmed, maxRunes)
+		truncatedRunes = removed
+		contentRunes = utf8.RuneCountInString(trimmed)
 	}
 	if !hasMeaningfulRune(trimmed) {
 		return domain.SourceEvent{}, false, ErrNoiseContent
@@ -212,12 +238,16 @@ func (a *Admission) Ingest(ctx context.Context, input SourceEventInput) (domain.
 			return fmt.Errorf("pipeline: check namespace: %w", err)
 		}
 
-		redactedContent, report := redactor.Redact(input.Content)
+		redactedContent, report := redactor.Redact(trimmed)
 		metadata := make(map[string]string, len(input.Metadata))
 		for key, value := range input.Metadata {
 			redactedValue, valueReport := redactor.Redact(value)
 			metadata[key] = redactedValue
 			mergeCounts(report, valueReport)
+		}
+		if truncatedRunes > 0 {
+			metadata["content_truncated"] = "1"
+			report["truncated_runes"] = strconv.Itoa(truncatedRunes)
 		}
 		finalizeReport(report)
 

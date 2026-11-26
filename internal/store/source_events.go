@@ -22,6 +22,44 @@ const storedSourceEventColumns = `
     redaction_report, session_id, run_id, parent_event_id, bytes,
     body, body_bytes, body_truncated, body_expired, body_sha256`
 
+// ScrubEventContents blanks the content of message events older than before
+// whose evidence chain no longer needs them (F5). Rows, content hashes, and
+// audit events stay intact — only the payload goes, and never for an event
+// that an active atom still points at.
+func (s *Store) ScrubEventContents(ctx context.Context, before time.Time) (int64, error) {
+	if s == nil || s.db == nil {
+		return 0, fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var affected int64
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE source_events
+			    SET content = ''
+			  WHERE type = 'message'
+			    AND recorded_at < ?
+			    AND content != ''
+			    AND NOT EXISTS (
+			        SELECT 1 FROM memory_atoms
+			         WHERE memory_atoms.source_event_id = source_events.id
+			           AND memory_atoms.status = 'active'
+			    )`,
+			before.UTC().UnixMicro())
+		if err != nil {
+			return fmt.Errorf("store: scrub event contents: %w", err)
+		}
+		var rowsErr error
+		affected, rowsErr = res.RowsAffected()
+		return rowsErr
+	})
+	if err != nil {
+		return 0, err
+	}
+	return affected, nil
+}
+
 // GetSourceEvent loads one immutable source event by id, including its redacted
 // content, trust, timestamps, metadata, and redaction report. A missing row
 // reports ErrSourceEventNotFound.

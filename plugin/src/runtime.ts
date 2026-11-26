@@ -70,6 +70,8 @@ export interface AddInput {
 export interface SearchInput {
   query: string;
   limit?: number;
+  /** "failures" routes to the failure-note vertical facet (V3.3 §4). */
+  scope?: string;
 }
 
 export interface ListInput {

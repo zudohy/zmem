@@ -26,7 +26,17 @@ const (
 	// staleAfterDays marks older atoms with [stale?] so the model weighs
 	// provenance instead of silently blending old and new facts.
 	staleAfterDays = 90
+	// confidenceFenceThreshold is the confidence below which an explicitly
+	// scored atom renders as untrusted (V3.3 §2). Zero confidence is "unset"
+	// and stays trusted: legacy rows and fixtures carry no signal to fence.
+	confidenceFenceThreshold = 0.6
 )
+
+// lowConfidenceAtom reports whether an atom's explicit confidence puts it
+// under the fence threshold.
+func lowConfidenceAtom(atom domain.Atom) bool {
+	return atom.Confidence > 0 && atom.Confidence < confidenceFenceThreshold
+}
 
 // ContextBuilder assembles ranked atoms into a compact prompt block. It is
 // pure: it performs no store reads, network calls, or model calls, so callers
@@ -293,7 +303,7 @@ func renderContextGroup(group contextGroup) string {
 
 	untrusted := make([]domain.Atom, 0)
 	for _, atom := range group.atoms {
-		if atom.Trust.IsUntrusted() {
+		if atom.Trust.IsUntrusted() || lowConfidenceAtom(atom) {
 			untrusted = append(untrusted, atom)
 			continue
 		}

@@ -36,6 +36,10 @@ const (
 type Filter struct {
 	// NamespaceID restricts hits to one namespace when non-empty.
 	NamespaceID string
+	// GrantedAgent restricts hits to atoms explicitly shared with one agent
+	// (V3.3 §1): the shard's namespace was entered because of grants, so
+	// only granted rows are visible. Empty means no grant restriction.
+	GrantedAgent string
 	// OwnerAgent restricts hits to one writing agent when non-empty.
 	OwnerAgent string
 	// Visibility restricts hits to one sharing boundary when non-empty.
@@ -119,22 +123,23 @@ func (l *FTSLane) Search(ctx context.Context, query string, filter Filter) ([]Hi
 	// The FTS projection stores one row per active atom. Joining memory_atoms
 	// lets the filters run against the authoritative row while bm25() ranks the
 	// matching projection entries.
+	at := time.Now().UTC()
+	if l.Now != nil {
+		at = l.Now().UTC()
+	}
+	if filter.At != nil {
+		at = filter.At.UTC()
+	}
+	micros := at.UnixMicro()
+
 	statement := `SELECT memory_fts.memory_id, bm25(memory_fts) AS score
 	                FROM memory_fts
 	                JOIN memory_atoms AS a ON a.id = memory_fts.memory_id
 	               WHERE memory_fts MATCH ?`
-	args := make([]any, 0, 7)
+	args := make([]any, 0, 9)
 	args = append(args, query)
 
 	if !filter.IncludeInactive {
-		at := time.Now().UTC()
-		if l.Now != nil {
-			at = l.Now().UTC()
-		}
-		if filter.At != nil {
-			at = filter.At.UTC()
-		}
-		micros := at.UnixMicro()
 		statement += ` AND a.status = 'active'`
 		statement += ` AND (a.valid_from IS NULL OR a.valid_from <= ?)`
 		statement += ` AND (a.valid_to IS NULL OR a.valid_to > ?)`
@@ -144,6 +149,13 @@ func (l *FTSLane) Search(ctx context.Context, query string, filter Filter) ([]Hi
 	if filter.NamespaceID != "" {
 		statement += ` AND a.namespace_id = ?`
 		args = append(args, filter.NamespaceID)
+	}
+	if filter.GrantedAgent != "" {
+		statement += ` AND EXISTS (SELECT 1 FROM shares sh
+		                              WHERE sh.atom_id = a.id
+		                                AND sh.granted_to_agent = ?
+		                                AND (sh.expires_at IS NULL OR sh.expires_at > ?))`
+		args = append(args, filter.GrantedAgent, micros)
 	}
 	if filter.OwnerAgent != "" {
 		statement += ` AND a.owner_agent = ?`

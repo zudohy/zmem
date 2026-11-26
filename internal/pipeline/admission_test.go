@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"zmem/internal/domain"
 	"zmem/internal/export"
@@ -427,6 +428,36 @@ func TestAdmissionRedactionIdempotency(t *testing.T) {
 		}
 	})
 
+	t.Run("overlong content is truncated instead of rejected", func(t *testing.T) {
+		env := newTestEnv(t)
+		admission := env.admission(t)
+		overlong := strings.Repeat("a", DefaultMaxRunes) + "TAILMARKER"
+
+		stored, created, err := admission.Ingest(context.Background(), SourceEventInput{
+			NamespaceID: env.ns,
+			Content:     overlong,
+		})
+		if err != nil {
+			t.Fatalf("Ingest overlong content: %v", err)
+		}
+		if !created {
+			t.Fatalf("created = false, want true")
+		}
+		runes := utf8.RuneCountInString(stored.Content)
+		if runes > DefaultMaxRunes {
+			t.Fatalf("stored content = %d runes, want <= %d", runes, DefaultMaxRunes)
+		}
+		if !strings.Contains(stored.Content, "TAILMARKER") {
+			t.Fatalf("tail lost during truncation: %q", stored.Content[max(0, len(stored.Content)-80):])
+		}
+		if stored.Metadata["content_truncated"] != "1" {
+			t.Fatalf("content_truncated flag missing: %#v", stored.Metadata)
+		}
+		if stored.RedactionReport["truncated_runes"] == "" {
+			t.Fatalf("truncated_runes missing from report: %#v", stored.RedactionReport)
+		}
+	})
+
 	t.Run("validation failures", func(t *testing.T) {
 		env := newTestEnv(t)
 		admission := env.admission(t)
@@ -445,11 +476,6 @@ func TestAdmissionRedactionIdempotency(t *testing.T) {
 				name:  "too short",
 				input: SourceEventInput{NamespaceID: env.ns, Content: "ok"},
 				want:  ErrTooShort,
-			},
-			{
-				name:  "too long",
-				input: SourceEventInput{NamespaceID: env.ns, Content: strings.Repeat("a", DefaultMaxRunes+1)},
-				want:  ErrTooLong,
 			},
 			{
 				name:  "noise",

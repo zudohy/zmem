@@ -76,7 +76,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 	searcher := retrieval.NewHybridSearcher(s.store)
 	searcher.FTS.MaxLimit = searchCandidateLimit
 	searcher.Entity.MaxLimit = searchCandidateLimit
-	fused, err := s.contextFusedHits(r.Context(), searcher, query)
+	fused, err := s.contextFusedHits(r.Context(), searcher, query, s.agentShards(r.Context(), agent))
 	if err != nil {
 		writeSearchError(w, err)
 		return
@@ -93,6 +93,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 			filtered = append(filtered, hit)
 		}
 	}
+	filtered = retrieval.ApplyImportanceGain(filtered, retrieval.DefaultImportanceAlpha)
 
 	scored := retrieval.NewDecayScorer(0).Apply(filtered)
 	if req.Limit > 0 && len(scored) > req.Limit {
@@ -153,7 +154,8 @@ const (
 	// coreImportanceThreshold rides an atom to the top of the injected block
 	// (design V2.1 §4 Core Blocks). Writing this high is reserved for the
 	// consolidation layer and operator tools; extraction never scores here.
-	coreImportanceThreshold = 0.9
+	// The value is shared with decay's core exemption (V3.3 §2).
+	coreImportanceThreshold = retrieval.CoreImportanceThreshold
 )
 
 // orderCoreFirst stable-partitions atoms so core blocks ride first while the
@@ -225,13 +227,15 @@ func queryTerms(query string) map[string]struct{} {
 // contextFusedHits first tries the complete user query, then short token
 // variants when the full query is too restrictive for FTS5's AND semantics.
 // The variants are merged in deterministic order and deduplicated by atom id.
-func (s *Server) contextFusedHits(ctx context.Context, searcher *retrieval.HybridSearcher, query string) ([]retrieval.FusedHit, error) {
+// Every search runs shard-scoped (V3.3 §1): BM25 statistics stay
+// namespace-local and RRF makes the shards comparable.
+func (s *Server) contextFusedHits(ctx context.Context, searcher *retrieval.HybridSearcher, query string, shards []retrieval.ShardSpec) ([]retrieval.FusedHit, error) {
 	filter := retrieval.Filter{Limit: searchCandidateLimit}
 	safeQuery := strings.Join(contextQueryTerms(query), " ")
 	if safeQuery == "" {
 		return nil, nil
 	}
-	primary, err := searcher.Search(ctx, safeQuery, filter)
+	primary, err := searcher.SearchSharded(ctx, safeQuery, shards, filter)
 	if err != nil {
 		if !errors.Is(err, retrieval.ErrInvalidQuery) {
 			return nil, err
@@ -248,7 +252,7 @@ func (s *Server) contextFusedHits(ctx context.Context, searcher *retrieval.Hybri
 		seen[hit.Atom.ID] = struct{}{}
 	}
 	for _, variant := range contextQueryVariants(query) {
-		hits, searchErr := searcher.Search(ctx, variant, filter)
+		hits, searchErr := searcher.SearchSharded(ctx, variant, shards, filter)
 		if searchErr != nil {
 			if errors.Is(searchErr, retrieval.ErrInvalidQuery) || errors.Is(searchErr, retrieval.ErrEmptyQuery) {
 				continue

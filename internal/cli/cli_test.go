@@ -249,9 +249,9 @@ func TestCLI(t *testing.T) {
 
 	reextractRun := runCLI("--home", home, "--json", "reextract", "--source", addDoc.SourceEventID)
 	if reextractRun.code == 0 {
-		t.Fatalf("reextract succeeded without an LLM: %s", reextractRun.stdout)
+		t.Fatalf("reextract succeeded without a daemon: %s", reextractRun.stdout)
 	}
-	if reextractErr := decodeAs[errorEnvelope](t, reextractRun.stderr); reextractErr.Error.Code != "reextract_unavailable" {
+	if reextractErr := decodeAs[errorEnvelope](t, reextractRun.stderr); reextractErr.Error.Code != "daemon_required" {
 		t.Fatalf("reextract error = %#v", reextractErr.Error)
 	}
 

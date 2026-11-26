@@ -21,6 +21,9 @@ const (
 	// TTL has passed, so default horizons enforce themselves without a
 	// manual `zmem prune`.
 	pruneSweeperInterval = 24 * time.Hour
+	// eventScrubAge is the F5 horizon: message-event contents older than this
+	// are scrubbed once nothing active references them. Rows stay forever.
+	eventScrubAge = 180 * 24 * time.Hour
 )
 
 // startRunSweeper periodically reaps open runs whose session went idle past
@@ -81,6 +84,14 @@ func (s *Server) sweepExpiredAtoms(ctx context.Context) {
 	}
 	if total > 0 {
 		log.Printf("zmem: prune sweeper expired %d atom(s)", total)
+	}
+	scrubbed, err := s.store.ScrubEventContents(ctx, s.now().Add(-eventScrubAge))
+	if err != nil {
+		log.Printf("zmem: event scrub: %v", err)
+		return
+	}
+	if scrubbed > 0 {
+		log.Printf("zmem: event scrub blanked %d old message event(s)", scrubbed)
 	}
 }
 

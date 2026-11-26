@@ -20,6 +20,9 @@ type FusionDetails struct {
 	EntityRank         int
 	FTSContribution    float64
 	EntityContribution float64
+	// Shard is the namespace whose local statistics produced the ranks
+	// (V3.3 §1); empty when the caller never sharded.
+	Shard string
 }
 
 // FusedHit is one atom after reciprocal-rank fusion.
@@ -126,6 +129,89 @@ func fuseRRF(fts []Hit, entity []EntityHit, k int) []FusedHit {
 	return fused
 }
 
+// ShardSpec names one namespace to search and whether results there are
+// restricted to atoms granted to one agent (V3.3 §1: a foreign namespace is
+// only in scope because of grants, so only granted rows are visible there).
+type ShardSpec struct {
+	NamespaceID  string
+	GrantedAgent string
+}
+
+// ShardHits is one shard's per-lane ranked lists, the input to FuseSharded.
+type ShardHits struct {
+	Shard  string
+	FTS    []Hit
+	Entity []EntityHit
+}
+
+// FuseSharded fuses per-shard, per-lane rankings with RRF (V3.3 §1). Ranking
+// happens inside each (shard, lane), so BM25 statistics stay namespace-local,
+// and RRF's rank-only nature makes cross-shard scores comparable without any
+// score normalization. An atom lives in exactly one shard but may appear in
+// both of its lanes.
+func FuseSharded(shards []ShardHits, k int, weights LaneWeights) []FusedHit {
+	fused := make([]FusedHit, 0)
+	positions := make(map[string]int)
+	addHit := func(atom domain.Atom, shard string) *FusedHit {
+		position, seen := positions[atom.ID]
+		if !seen {
+			position = len(fused)
+			positions[atom.ID] = position
+			fused = append(fused, FusedHit{Atom: atom, Details: FusionDetails{Shard: shard}})
+		}
+		return &fused[position]
+	}
+	for _, shard := range shards {
+		for _, hit := range shard.FTS {
+			entry := addHit(hit.Atom, shard.Shard)
+			contribution := weights.fts() / float64(k+hit.Details.Rank)
+			entry.Score += contribution
+			entry.Details.FTSRank = hit.Details.Rank
+			entry.Details.FTSContribution = contribution
+		}
+		for _, hit := range shard.Entity {
+			entry := addHit(hit.Atom, shard.Shard)
+			contribution := weights.entity() / float64(k+hit.Rank)
+			entry.Score += contribution
+			entry.Details.EntityRank = hit.Rank
+			entry.Details.EntityContribution = contribution
+		}
+	}
+	sort.Slice(fused, func(i, j int) bool {
+		if fused[i].Score == fused[j].Score {
+			return fused[i].Atom.ID < fused[j].Atom.ID
+		}
+		return fused[i].Score > fused[j].Score
+	})
+	return fused
+}
+
+// DefaultImportanceAlpha is the gain layer's default weight (V3.3 §2): a
+// maximally important atom gains 20% over a worthless one.
+const DefaultImportanceAlpha = 0.2
+
+// ApplyImportanceGain multiplies each fused score by (1 + alpha·importance)
+// and re-sorts. It runs after fusion and before decay, so lane ranks are
+// never manipulated by importance and decay still multiplies the gained
+// score. A non-positive alpha returns the input unchanged.
+func ApplyImportanceGain(hits []FusedHit, alpha float64) []FusedHit {
+	if alpha <= 0 || len(hits) == 0 {
+		return hits
+	}
+	out := make([]FusedHit, len(hits))
+	for i, hit := range hits {
+		hit.Score = hit.Score * (1 + alpha*hit.Atom.Importance)
+		out[i] = hit
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score == out[j].Score {
+			return out[i].Atom.ID < out[j].Atom.ID
+		}
+		return out[i].Score > out[j].Score
+	})
+	return out
+}
+
 // HybridSearcher runs both retrieval lanes over the same query and fuses their
 // ranked hits. Weights optionally scales lane contributions; the zero value
 // keeps the golden-set ranking.
@@ -163,4 +249,34 @@ func (h *HybridSearcher) Search(ctx context.Context, query string, filter Filter
 		return FuseRRFWeighted(ftsHits, entityHits, h.Weights), nil
 	}
 	return FuseRRF(ftsHits, entityHits), nil
+}
+
+// SearchSharded runs both lanes once per shard and fuses the per-shard lane
+// rankings with FuseSharded (V3.3 §1). NamespaceID and GrantedAgent are set
+// per shard from the spec; every other filter field applies to all shards.
+// Lane errors propagate unchanged. An empty shard list returns no hits rather
+// than an unscoped whole-store search.
+func (h *HybridSearcher) SearchSharded(ctx context.Context, query string, shards []ShardSpec, filter Filter) ([]FusedHit, error) {
+	if h == nil || h.FTS == nil || h.Entity == nil {
+		return nil, fmt.Errorf("retrieval: hybrid search requires both lanes")
+	}
+	if len(shards) == 0 {
+		return []FusedHit{}, nil
+	}
+	results := make([]ShardHits, 0, len(shards))
+	for _, shard := range shards {
+		shardFilter := filter
+		shardFilter.NamespaceID = shard.NamespaceID
+		shardFilter.GrantedAgent = shard.GrantedAgent
+		ftsHits, err := h.FTS.Search(ctx, query, shardFilter)
+		if err != nil {
+			return nil, err
+		}
+		entityHits, err := h.Entity.Search(ctx, query, shardFilter)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, ShardHits{Shard: shard.NamespaceID, FTS: ftsHits, Entity: entityHits})
+	}
+	return FuseSharded(results, RRFK, h.Weights), nil
 }

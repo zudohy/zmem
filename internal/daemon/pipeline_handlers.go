@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"zmem/internal/domain"
+	"zmem/internal/llm"
 	"zmem/internal/pipeline"
 	"zmem/internal/store"
 )
@@ -46,10 +47,12 @@ type atomCreateResponse struct {
 }
 
 // reextractRequest is the POST /v1/reextract body. Apply defaults to false so a
-// missing flag is always a dry run.
+// missing flag is always a dry run. Failed replays every dead-lettered
+// extraction job instead of diffing one event.
 type reextractRequest struct {
 	SourceEventID string `json:"source_event_id"`
 	Apply         bool   `json:"apply"`
+	Failed        bool   `json:"failed"`
 	Actor         string `json:"actor"`
 }
 
@@ -69,6 +72,7 @@ type reextractResponse struct {
 	Removed       []string               `json:"removed"`
 	Unchanged     []string               `json:"unchanged"`
 	Pending       []pendingCandidateView `json:"pending"`
+	FailedReset   int                    `json:"failed_reset,omitempty"`
 }
 
 // pruneRequest is the optional POST /v1/prune body. Missing or zero values
@@ -191,9 +195,114 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 	})
 }
 
-// handleReextract is retained as an explicit unsupported surface in V2.
+// reextractKey normalizes atom text for diff comparison: exact duplicates
+// after whitespace collapse and case folding count as the same memory.
+func reextractKey(text string) string {
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
+}
+
+// handleReextract re-runs extraction for one source event (diff by default,
+// apply on request) or replays every failed extraction job when req.Failed is
+// set. It is the correction and dead-letter channel for the capture layer.
 func (s *Server) handleReextract(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
-	writeError(w, http.StatusNotImplemented, "not_implemented", "V2 extraction requires LLM; reextract is not available")
+	var req reextractRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if rejectSpoof(w, r, agent.ID, req.Actor) {
+		return
+	}
+
+	if req.Failed {
+		jobs, err := s.store.ListJobs(r.Context(), store.JobFilter{
+			Kind:   domain.JobExtract,
+			Status: domain.JobFailed,
+			Limit:  1000,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+			return
+		}
+		reset := 0
+		for _, job := range jobs {
+			if err := s.store.ResetJob(r.Context(), job.ID, s.now()); err == nil {
+				reset++
+			}
+		}
+		writeJSON(w, http.StatusOK, reextractResponse{Apply: true, FailedReset: reset})
+		return
+	}
+
+	eventID := strings.TrimSpace(req.SourceEventID)
+	if eventID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "source_event_id is required")
+		return
+	}
+	if s.llm == nil {
+		writeError(w, http.StatusNotImplemented, "not_implemented", "reextract requires a configured LLM extractor")
+		return
+	}
+	event, err := s.store.GetSourceEvent(r.Context(), eventID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "source event not found")
+		return
+	}
+	if ok, reason := extractionQualityGate(event.Content); !ok {
+		writeError(w, http.StatusBadRequest, "quality_gate", "source event rejected by quality gate: "+reason)
+		return
+	}
+
+	extraction, err := s.llm.Decide(r.Context(), event.Content, s.now().Format("2006-01-02"), s.extractionCandidates(r.Context(), event))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "extract_failed", "extraction failed")
+		return
+	}
+
+	existing, err := s.store.ListAtomsBySourceEvent(r.Context(), event.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	byText := make(map[string]domain.Atom, len(existing))
+	for _, atom := range existing {
+		byText[reextractKey(atom.Text)] = atom
+	}
+
+	response := reextractResponse{SourceEventID: event.ID, Apply: req.Apply}
+	planned := make([]llm.Atom, 0, len(extraction.Atoms))
+	for _, candidate := range extraction.Atoms {
+		op := strings.ToLower(strings.TrimSpace(candidate.Operation))
+		if op == "update" || op == "delete" {
+			response.Removed = append(response.Removed, candidate.RefID)
+			continue
+		}
+		if old, ok := byText[reextractKey(candidate.Text)]; ok {
+			response.Unchanged = append(response.Unchanged, old.ID)
+			continue
+		}
+		planned = append(planned, candidate)
+		response.Pending = append(response.Pending, pendingCandidateView{Text: candidate.Text, Kind: candidate.Kind})
+	}
+
+	if req.Apply {
+		commit := extraction
+		commit.Atoms = planned
+		var committed []store.AtomCommitResult
+		commitErr := s.submitWrite(r.Context(), agent.ID, func(ctx context.Context) error {
+			var err error
+			committed, _, err = s.commitLLM(ctx, event, agent, domain.VisibilityNamespace, commit)
+			return err
+		})
+		if commitErr != nil {
+			writeWriterError(w, commitErr)
+			return
+		}
+		response.Added = make([]string, 0, len(committed))
+		for _, result := range committed {
+			response.Added = append(response.Added, result.Atom.ID)
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // agent's namespace. An empty body keeps the historical due-TTL behavior. It

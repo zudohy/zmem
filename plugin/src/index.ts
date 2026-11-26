@@ -1,12 +1,14 @@
 import type { Plugin } from "@opencode-ai/plugin";
-import { createMemoryHooks } from "./hooks";
+import { createV1Adapter } from "./host-adapter";
 import { writeStartupProbe } from "./probe";
 import { configureTrace, pluginTrace } from "./trace";
 import { tools } from "./tools";
 
+const adapter = createV1Adapter();
+
 function writeProbeSafely(config: unknown): void {
   try {
-    writeStartupProbe(config);
+    writeStartupProbe(config, process.env, adapter.capabilities().assistantStream);
   } catch {
     // The probe is diagnostic. A filesystem failure must not stop the host
     // from loading the memory tools.
@@ -21,15 +23,17 @@ export const ZmemPlugin: Plugin = async () => {
   // records the observed config key. The config object is never modified.
   writeProbeSafely(undefined);
 
-  const hooks = {
+  const hooks = await adapter.register();
+  pluginTrace("v1_hooks_registered", {
+    capabilities: adapter.capabilities(),
+  });
+  return {
     config: async (config: unknown) => {
       writeProbeSafely(config);
     },
     tool: tools,
-    ...createMemoryHooks(),
+    ...hooks,
   };
-  pluginTrace("v1_hooks_registered");
-  return hooks;
 };
 
 const pluginModule = {

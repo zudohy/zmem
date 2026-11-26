@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -48,28 +50,51 @@ func (s *Server) startExtractionWorker(ctx context.Context) {
 		}
 	}()
 
-	s.extractWG.Add(1)
-	go func() {
-		defer s.extractWG.Done()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-			job, claimed, err := s.store.ClaimJob(ctx, s.now(), extractionJobLease)
-			if err != nil {
-				log.Printf("zmem: claim extraction job: %v", err)
-				s.sleepOrDone(ctx, extractionIdleWait)
-				continue
-			}
-			if !claimed {
-				s.sleepOrDone(ctx, extractionIdleWait)
-				continue
-			}
-			s.runExtractionJob(ctx, job)
+	// V3.3 §3: a small pool of claim workers shares the queue; the job lease
+	// already serializes execution, so a slow LLM call can no longer block
+	// every other extraction behind it.
+	for i := 0; i < extractionWorkerCount(); i++ {
+		s.extractWG.Add(1)
+		go s.claimLoop(ctx)
+	}
+}
+
+func extractionWorkerCount() int {
+	if raw := strings.TrimSpace(os.Getenv("MEMORY_EXTRACT_WORKERS")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 16 {
+			return n
 		}
-	}()
+	}
+	return 3
+}
+
+// claimLoop leases extraction jobs until the context ends. It only claims
+// the extract kind (future consolidate workers get their own loop) and
+// idles while the endpoint breaker is open, without burning attempts.
+func (s *Server) claimLoop(ctx context.Context) {
+	defer s.extractWG.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		if s.llmBreaker != nil && s.llmBreaker.Open() {
+			s.sleepOrDone(ctx, 15*time.Second)
+			continue
+		}
+		job, claimed, err := s.store.ClaimJob(ctx, s.now(), extractionJobLease, domain.JobExtract)
+		if err != nil {
+			log.Printf("zmem: claim extraction job: %v", err)
+			s.sleepOrDone(ctx, extractionIdleWait)
+			continue
+		}
+		if !claimed {
+			s.sleepOrDone(ctx, extractionIdleWait)
+			continue
+		}
+		s.runExtractionJob(ctx, job)
+	}
 }
 
 func (s *Server) sleepOrDone(ctx context.Context, d time.Duration) {
@@ -153,21 +178,36 @@ func (s *Server) runExtractionJob(ctx context.Context, job domain.Job) {
 		complete()
 		return
 	}
+	if s.llmBreaker != nil && !s.llmBreaker.Allow() {
+		// Half-open slot lost to another worker; finish cleanly and let the
+		// claim loop pick up the next job when the breaker closes.
+		complete()
+		return
+	}
 	candidates := s.extractionCandidates(ctx, event)
 	extraction, err := s.llm.Decide(ctx, event.Content, s.now().Format("2006-01-02"), candidates)
 	if err != nil {
+		if s.llmBreaker != nil {
+			s.llmBreaker.Failure()
+		}
 		fail(fmt.Sprintf("llm extract: %v", err))
 		return
+	}
+	if s.llmBreaker != nil {
+		s.llmBreaker.Success()
 	}
 	agentID, _ := job.Payload["agent_id"].(string)
 	if agentID == "" {
 		agentID = job.NamespaceID
 	}
 	agent := authenticatedAgent{ID: agentID, NamespaceID: job.NamespaceID}
-	commitErr := s.submitWrite(ctx, agent.ID, func(ctx context.Context) error {
-		_, _, err := s.commitLLM(ctx, event, agent, domain.VisibilityNamespace, extraction)
-		return err
-	})
+	// Commit directly through the store, not the interactive writer queue:
+	// pool-parallel extraction commits would otherwise pile up ahead of
+	// user-facing writes and starve them (found by TestRemoteContract after
+	// the V3.3 pool landed). WithWriteTx still serializes every commit.
+	commitCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	_, _, commitErr := s.commitLLM(commitCtx, event, agent, domain.VisibilityNamespace, extraction)
 	if commitErr != nil {
 		fail(fmt.Sprintf("commit extraction: %v", commitErr))
 		return
@@ -202,11 +242,13 @@ var extractionErrorPatterns = []string{
 
 // extractionCandidates recalls the closest existing memories so the decision
 // pass can refine or retire them instead of always inserting parallel facts.
+// The recall stays inside the event's namespace: extraction decisions must
+// never reach across tenant lines.
 func (s *Server) extractionCandidates(ctx context.Context, event domain.SourceEvent) []llm.Candidate {
 	searcher := retrieval.NewHybridSearcher(s.store)
 	searcher.FTS.MaxLimit = 5
 	searcher.Entity.MaxLimit = 5
-	hits, err := searcher.Search(ctx, event.Content, retrieval.Filter{Limit: 5})
+	hits, err := searcher.Search(ctx, event.Content, retrieval.Filter{Limit: 5, NamespaceID: event.NamespaceID})
 	if err != nil {
 		return nil
 	}

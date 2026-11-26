@@ -90,5 +90,35 @@
     },
     "want_kept": [],
     "want_ops": []
+  },
+  {
+    "name": "explicit low confidence is rejected at extraction",
+    "content": "明确的低置信事实与正常置信事实",
+    "response": {
+      "entities": [],
+      "edges": [],
+      "atoms": [
+        {
+          "text": "低置信事实",
+          "kind": "fact",
+          "subject": "a",
+          "predicate": "b",
+          "object": "c",
+          "source_span": "低置信事实",
+          "confidence": 0.3
+        },
+        {
+          "text": "正常置信事实",
+          "kind": "fact",
+          "subject": "a",
+          "predicate": "d",
+          "object": "e",
+          "source_span": "正常置信事实",
+          "confidence": 0.8
+        }
+      ]
+    },
+    "want_kept": ["正常置信事实"],
+    "want_ops": [""]
   }
 ]

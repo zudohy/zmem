@@ -99,7 +99,7 @@ func cmdAdd(a *app, args []string) error {
 // cmdSearch runs hybrid retrieval plus decay, or POST /v1/search when a daemon
 // is healthy.
 func cmdSearch(a *app, args []string) error {
-	positionals, values, flags, err := parseCommandArgs(args, map[string]bool{"limit": true}, map[string]bool{"episodes": true})
+	positionals, values, flags, err := parseCommandArgs(args, map[string]bool{"limit": true}, map[string]bool{"episodes": true, "failures": true})
 	if err != nil {
 		return err
 	}
@@ -114,6 +114,10 @@ func cmdSearch(a *app, args []string) error {
 	if err != nil {
 		return err
 	}
+	scope := ""
+	if flags["failures"] {
+		scope = "failures"
+	}
 
 	mode, err := a.openData()
 	if err != nil {
@@ -123,11 +127,11 @@ func cmdSearch(a *app, args []string) error {
 
 	if mode.http != nil {
 		var response daemonSearchResponse
-		_ = flags
 		if err := mode.http.doJSON("POST", "/v1/search", struct {
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
-		}{Query: query, Limit: limit}, &response); err != nil {
+			Scope string `json:"scope"`
+		}{Query: query, Limit: limit, Scope: scope}, &response); err != nil {
 			return err
 		}
 		hits := make([]searchHitJSON, 0, len(response.Hits))
@@ -147,6 +151,21 @@ func cmdSearch(a *app, args []string) error {
 	}
 
 	ctx := context.Background()
+	if scope == "failures" {
+		notes, noteErr := mode.store.SearchFailureNotes(ctx, defaultNamespace, query, limit)
+		if noteErr != nil {
+			return searchFailure(noteErr)
+		}
+		hits := make([]searchHitJSON, 0, len(notes))
+		for _, note := range notes {
+			hits = append(hits, searchHitJSON{
+				ID:    note.ID,
+				Text:  note.Text,
+				Trust: string(note.Trust),
+			})
+		}
+		return a.respond(searchResponse{Hits: hits}, func(w io.Writer) { printSearchResult(w, hits) })
+	}
 	searcher := retrieval.NewHybridSearcher(mode.store)
 	searcher.FTS.MaxLimit = maxCandidateLimit
 	searcher.Entity.MaxLimit = maxCandidateLimit
@@ -522,12 +541,50 @@ func cmdImport(a *app, args []string) error {
 	})
 }
 
-// cmdReextract is retained as an explicit unsupported surface in V2.
+// cmdReextract re-runs extraction for one source event (diff by default) or
+// replays every failed extraction job with --failed. The LLM extractor lives
+// in the daemon, so a running daemon is required.
 func cmdReextract(a *app, args []string) error {
-	if len(args) > 0 {
-		// Keep the command discoverable, but never fall back to V1 rules.
+	positionals, values, bools, err := parseCommandArgs(args,
+		map[string]bool{"source": true}, map[string]bool{"apply": true, "failed": true})
+	if err != nil {
+		return err
 	}
-	return failf("reextract_unavailable", "V2 extraction requires LLM; reextract is not available")
+	if len(positionals) != 0 {
+		return usagef("reextract takes no positional arguments")
+	}
+	backend, err := a.httpIfHealthy()
+	if err != nil {
+		return err
+	}
+	if backend == nil {
+		return failf("daemon_required", "reextract requires a running daemon (the LLM extractor lives there)")
+	}
+
+	request := map[string]any{"apply": bools["apply"], "failed": bools["failed"]}
+	if bools["failed"] {
+		// No source needed: dead-letter replay resets every failed job.
+	} else {
+		source := strings.TrimSpace(values["source"])
+		if source == "" {
+			return usagef("reextract requires --source <event-id> or --failed")
+		}
+		request["source_event_id"] = source
+	}
+
+	var response reextractResponse
+	if err := backend.doJSON("POST", "/v1/reextract", request, &response); err != nil {
+		return err
+	}
+	return a.respond(response, func(w io.Writer) {
+		if response.FailedReset > 0 || bools["failed"] {
+			fmt.Fprintf(w, "reset %d failed extraction job(s) back to pending\n", response.FailedReset)
+			return
+		}
+		fmt.Fprintf(w, "reextract %s (apply=%t): added %d, pending %d, unchanged %d, removed %d\n",
+			response.SourceEventID, response.Apply,
+			len(response.Added), len(response.Pending), len(response.Unchanged), len(response.Removed))
+	})
 }
 
 func cmdDoctor(a *app, args []string) error {
@@ -777,7 +834,11 @@ func printSearchResult(w io.Writer, hits []searchHitJSON) {
 		return
 	}
 	for _, hit := range hits {
-		fmt.Fprintf(w, "%.6f\t%s\t%s\n", hit.Score, hit.ID, hit.Text)
+		suffix := ""
+		if hit.Trust != "" {
+			suffix = "\t[trust:" + hit.Trust + "]"
+		}
+		fmt.Fprintf(w, "%.6f\t%s\t%s%s\n", hit.Score, hit.ID, hit.Text, suffix)
 	}
 }
 

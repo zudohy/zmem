@@ -13,6 +13,20 @@ import (
 	"zmem/internal/store"
 )
 
+// extractionImportanceCap is the F1 wall: extraction can never write into
+// core-block territory (>= 0.9). That band is reserved for the consolidation
+// layer and operator tools; without the cap an LLM-assigned 0.95 would
+// promote an extracted atom straight into the pinned block.
+const extractionImportanceCap = 0.89
+
+func cappedImportance(value float64) float64 {
+	scored := score(value, 0.5)
+	if scored > extractionImportanceCap {
+		return extractionImportanceCap
+	}
+	return scored
+}
+
 func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent authenticatedAgent, visibility domain.Visibility, result llm.Result) ([]store.AtomCommitResult, int, error) {
 	entities := make(map[string]domain.EntityRef)
 	for _, entity := range result.Entities {
@@ -79,7 +93,7 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 			},
 			Trust:      domain.TrustUser,
 			Confidence: score(candidate.Confidence, 0.7),
-			Importance: score(candidate.Importance, 0.5),
+			Importance: cappedImportance(candidate.Importance),
 			Status:     domain.StatusActive,
 			ValidFrom:  parseDate(candidate.ValidFrom),
 			ValidTo:    parseDate(candidate.ValidTo),

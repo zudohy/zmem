@@ -56,11 +56,18 @@ type manifestFile struct {
 // manifest is the format-1 archive manifest. Counts is keyed by schema table
 // name and is written with sorted keys by encoding/json.
 type manifest struct {
-	FormatVersion int              `json:"format_version"`
-	SchemaVersion int              `json:"schema_version"`
-	CreatedAt     string           `json:"created_at"`
-	Counts        map[string]int64 `json:"counts"`
-	Files         []manifestFile   `json:"files"`
+	FormatVersion int    `json:"format_version"`
+	SchemaVersion int    `json:"schema_version"`
+	CreatedAt     string `json:"created_at"`
+	// ExportedAt mirrors CreatedAt under an explicit name (F4): merge
+	// adjudication reads the export time without re-parsing semantics.
+	ExportedAt string `json:"exported_at"`
+	// SourceMaxRecordedAt is the source store's newest event time (RFC 3339),
+	// the lamport-style tiebreak that keeps merge adjudication fair across
+	// machines with skewed clocks. Empty in archives written before F4.
+	SourceMaxRecordedAt string           `json:"source_max_recorded_at,omitempty"`
+	Counts              map[string]int64 `json:"counts"`
+	Files               []manifestFile   `json:"files"`
 }
 
 // renameArchive is the final archive install step; a test overrides it to prove
@@ -128,11 +135,14 @@ func Export(ctx context.Context, s *store.Store, dest string, opts ExportOptions
 		return err
 	}
 
+	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
 	m := manifest{
-		FormatVersion: archiveFormatVersion,
-		SchemaVersion: schemaVersion,
-		CreatedAt:     time.Now().UTC().Format(time.RFC3339Nano),
-		Counts:        counts,
+		FormatVersion:       archiveFormatVersion,
+		SchemaVersion:       schemaVersion,
+		CreatedAt:           createdAt,
+		ExportedAt:          createdAt,
+		SourceMaxRecordedAt: sourceMaxRecordedAt(ctx, snapshotPath),
+		Counts:              counts,
 		Files: []manifestFile{{
 			Name:   databaseFileName,
 			Size:   size,
@@ -161,6 +171,23 @@ func readOnlyDSN(path string) string {
 // inspectSnapshot verifies a VACUUM INTO snapshot and reads its schema version
 // and per-table row counts. FTS shadow tables are implementation detail and are
 // excluded; the virtual memory_fts table itself is counted.
+// sourceMaxRecordedAt reads the newest source-event time from a snapshot for
+// the merge adjudication tiebreak (F4). It returns "" for an empty or
+// unreadable snapshot so old and minimal archives keep working.
+func sourceMaxRecordedAt(ctx context.Context, path string) string {
+	db, err := sql.Open("sqlite", readOnlyDSN(path))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = db.Close() }()
+	var micros int64
+	if err := db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(recorded_at), 0) FROM source_events`).Scan(&micros); err != nil || micros <= 0 {
+		return ""
+	}
+	return time.UnixMicro(micros).UTC().Format(time.RFC3339)
+}
+
 func inspectSnapshot(ctx context.Context, path string) (int, map[string]int64, error) {
 	db, err := sql.Open("sqlite", readOnlyDSN(path))
 	if err != nil {
@@ -190,6 +217,7 @@ func inspectSnapshot(ctx context.Context, path string) (int, map[string]int64, e
 		  WHERE type = 'table'
 		    AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
 		    AND name NOT LIKE 'memory\_fts\_%' ESCAPE '\'
+		    AND name NOT LIKE 'failure\_fts\_%' ESCAPE '\'
 		  ORDER BY name`)
 	if err != nil {
 		return 0, nil, fmt.Errorf("export: list snapshot tables: %w", err)

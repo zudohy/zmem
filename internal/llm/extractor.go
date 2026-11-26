@@ -175,6 +175,10 @@ func (e *Extractor) Decide(ctx context.Context, content, today string, candidate
 	return result, nil
 }
 
+// extractionConfidenceFloor rejects extraction candidates whose explicitly
+// reported confidence is below it (V3.3 §2: <0.4 never enters the store).
+const extractionConfidenceFloor = 0.4
+
 func validateResult(content string, result *Result) {
 	entities := make([]Entity, 0, len(result.Entities))
 	seenEntities := map[string]struct{}{}
@@ -215,6 +219,11 @@ func validateResult(content string, result *Result) {
 		}
 		if atom.Kind == "" {
 			atom.Kind = "note"
+		}
+		// V3.3 §2 quality gate: an explicitly low-confidence candidate is
+		// rejected here so it never reaches the store.
+		if atom.Confidence > 0 && atom.Confidence < extractionConfidenceFloor {
+			continue
 		}
 		// Only plain inserts must prove themselves against the source text;
 		// update/delete operations act on existing memories instead.

@@ -345,6 +345,7 @@ func roundTripCounts() map[string]int64 {
 		"atom_embeddings":  1,
 		"embedding_models": 1,
 		"memory_fts":       2,
+		"failure_fts":      0,
 		"runs":             0,
 		"run_steps":        0,
 		"artifacts":        0,

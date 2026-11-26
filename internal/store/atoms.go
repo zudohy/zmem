@@ -317,11 +317,58 @@ func updateAtomStatusTx(ctx context.Context, tx *sql.Tx, id string, status domai
 	} else if err := unindexAtomFTS(ctx, tx, id); err != nil {
 		return err
 	}
+	// The failure shadow is a no-op delete for regular atoms; for a failure
+	// note leaving active it is the lifecycle hook that keeps failure_fts
+	// from leaking retired notes (V3.3 §4).
+	if status != domain.StatusActive {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM failure_fts WHERE note_id = ?`, id); err != nil {
+			return fmt.Errorf("store: unindex failure note %s: %w", id, err)
+		}
+	}
 	return appendMemoryEvent(ctx, tx, id, current.NamespaceID, eventTypeForStatus(status), actor,
 		map[string]any{
 			"from": string(current.Status),
 			"to":   string(status),
 		}, now)
+}
+
+// ListAtomsBySourceEvent returns every atom whose evidence points at one
+// source event, ordered by id. Reextract diffs use it as the "existing"
+// side of the comparison.
+func (s *Store) ListAtomsBySourceEvent(ctx context.Context, eventID string) ([]domain.Atom, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	eventID = strings.TrimSpace(eventID)
+	if eventID == "" {
+		return nil, fmt.Errorf("%w: source event id", domain.ErrMissingID)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT`+atomSelectColumns+` FROM memory_atoms WHERE source_event_id = ? ORDER BY id`, eventID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list atoms by source event: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanAtoms(rows)
+}
+
+// scanAtoms consumes an open atom row set.
+func scanAtoms(rows *sql.Rows) ([]domain.Atom, error) {
+	atoms := make([]domain.Atom, 0)
+	for rows.Next() {
+		atom, err := scanAtom(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan atom: %w", err)
+		}
+		atoms = append(atoms, atom)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate atoms: %w", err)
+	}
+	return atoms, nil
 }
 
 // SupersedeAtom retires the active atom oldID and inserts next as the next

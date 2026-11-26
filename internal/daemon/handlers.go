@@ -136,6 +136,9 @@ type searchHitView struct {
 	BaseScore float64    `json:"base_score"`
 	Fusion    fusionView `json:"fusion"`
 	Decay     decayView  `json:"decay"`
+	// Trust rides on failure-facet hits (V3.3 §4 render contract) so the
+	// client can fence tool output before it reaches the model.
+	Trust string `json:"trust,omitempty"`
 }
 
 type importResponse struct {
@@ -170,6 +173,10 @@ type searchRequest struct {
 	Query string `json:"query"`
 	Limit int    `json:"limit"`
 	Actor string `json:"actor"`
+	// Scope routes the search. Empty runs the default memory search;
+	// "failures" runs the failure-note vertical facet (V3.3 §4), the only
+	// surface failure notes are searchable on.
+	Scope string `json:"scope"`
 }
 
 // ---------- handlers ----------
@@ -473,6 +480,26 @@ func (s *Server) handleAtomDelete(w http.ResponseWriter, r *http.Request, agent 
 	}{Atom: atomViewOf(updated)})
 }
 
+// agentShards returns the shard specs one agent may search (V3.3 §1): the
+// agent's own namespace as an unrestricted shard, plus every namespace holding
+// an unexpired grant for the agent, where only granted rows are visible. A
+// grant-listing failure degrades to the own-namespace shard rather than
+// failing the request.
+func (s *Server) agentShards(ctx context.Context, agent authenticatedAgent) []retrieval.ShardSpec {
+	shards := []retrieval.ShardSpec{{NamespaceID: agent.NamespaceID}}
+	granted, err := s.store.ListGrantedNamespaces(ctx, agent.ID, s.now())
+	if err != nil {
+		return shards
+	}
+	for _, namespaceID := range granted {
+		if namespaceID == agent.NamespaceID {
+			continue
+		}
+		shards = append(shards, retrieval.ShardSpec{NamespaceID: namespaceID, GrantedAgent: agent.ID})
+	}
+	return shards
+}
+
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	var req searchRequest
 	if !decodeJSON(w, r, &req) {
@@ -490,11 +517,15 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 		writeError(w, http.StatusBadRequest, "invalid_limit", "limit must not be negative")
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(req.Scope), "failures") {
+		s.handleFailureSearch(w, r, agent, query, req.Limit)
+		return
+	}
 
 	searcher := retrieval.NewHybridSearcher(s.store)
 	searcher.FTS.MaxLimit = searchCandidateLimit
 	searcher.Entity.MaxLimit = searchCandidateLimit
-	fused, err := searcher.Search(r.Context(), query, retrieval.Filter{
+	fused, err := searcher.SearchSharded(r.Context(), query, s.agentShards(r.Context(), agent), retrieval.Filter{
 		Limit: searchCandidateLimit,
 	})
 	if err != nil {
@@ -512,6 +543,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 			filtered = append(filtered, hit)
 		}
 	}
+	filtered = retrieval.ApplyImportanceGain(filtered, retrieval.DefaultImportanceAlpha)
+
 	limit := req.Limit
 	if limit <= 0 {
 		limit = defaultSearchLimit
@@ -542,6 +575,42 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 		accessIDs = append(accessIDs, hit.ID)
 	}
 	s.noteAccess(accessIDs, agent.ID)
+	writeJSON(w, http.StatusOK, struct {
+		Hits []searchHitView `json:"hits"`
+	}{Hits: hits})
+}
+
+// handleFailureSearch is the failure-note vertical facet (V3.3 §4). Only the
+// explicit scope=failures request reaches it, every hit carries its trust for
+// the client's fence contract, and grant filtering matches the main search.
+func (s *Server) handleFailureSearch(w http.ResponseWriter, r *http.Request, agent authenticatedAgent, query string, limit int) {
+	if limit <= 0 {
+		limit = defaultSearchLimit
+	}
+	if limit > searchCandidateLimit {
+		limit = searchCandidateLimit
+	}
+	notes, err := s.store.SearchFailureNotes(r.Context(), agent.NamespaceID, query, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	grants, err := s.activeSharesFor(r.Context(), agent.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	hits := make([]searchHitView, 0, len(notes))
+	for _, note := range notes {
+		if !canReadAtom(note, agent.ID, agent.NamespaceID, grants) {
+			continue
+		}
+		hits = append(hits, searchHitView{
+			ID:    note.ID,
+			Text:  note.Text,
+			Trust: string(note.Trust),
+		})
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Hits []searchHitView `json:"hits"`
 	}{Hits: hits})

@@ -186,13 +186,15 @@ func (s *Store) ListJobs(ctx context.Context, filter JobFilter) ([]domain.Job, e
 
 // ClaimJob leases the oldest claimable job inside one write transaction. A
 // pending job is claimable once its run_after (or created_at when NULL) has
-// passed; a running job is claimable once its lease_until has passed, which is
-// how a killed worker's work is recovered. Claiming sets running, increments
-// attempts, and sets lease_until = now + lease. An expired running job that
-// already consumed max_attempts is marked failed with a last_error and the
-// search continues to the next candidate. No candidate returns (zero, false,
-// nil).
-func (s *Store) ClaimJob(ctx context.Context, now time.Time, lease time.Duration) (domain.Job, bool, error) {
+// passed; a running job is claimable once its lease_until has passed, which
+// is how a killed worker's work is recovered. Kinds optionally restricts the
+// claim to specific job kinds (empty means every kind), so a pool of extract
+// workers never starves future consolidate workers. Claiming sets running,
+// increments attempts, and sets lease_until = now + lease. An expired running
+// job that already consumed max_attempts is marked failed with a last_error
+// and the search continues to the next candidate. No candidate returns (zero,
+// false, nil).
+func (s *Store) ClaimJob(ctx context.Context, now time.Time, lease time.Duration, kinds ...domain.JobKind) (domain.Job, bool, error) {
 	if s == nil || s.db == nil {
 		return domain.Job{}, false, fmt.Errorf("store: store is not open")
 	}
@@ -209,7 +211,7 @@ func (s *Store) ClaimJob(ctx context.Context, now time.Time, lease time.Duration
 	found := false
 	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		for {
-			candidate, err := claimCandidateTx(ctx, tx, now)
+			candidate, err := claimCandidateTx(ctx, tx, now, kinds)
 			if err != nil {
 				return err
 			}
@@ -377,18 +379,60 @@ func (s *Store) FailJob(ctx context.Context, job domain.Job, reason string, retr
 	})
 }
 
-// claimCandidateTx selects the oldest claimable job under the caller's
+// ResetJob returns one failed job to the pending queue with a clean attempt
+// budget, preserving its idempotency key so a replay can never duplicate the
+// work. A job that is not failed is left untouched.
+func (s *Store) ResetJob(ctx context.Context, id string, now time.Time) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("%w: job.id", ErrJobNotFound)
+	}
+	now = now.UTC()
+	return s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE jobs
+			    SET status = 'pending', attempts = 0, lease_until = NULL,
+			        last_error = '', run_after = ?, updated_at = ?
+			  WHERE id = ? AND status = 'failed'`,
+			now.UnixMicro(), now.UnixMicro(), id)
+		if err != nil {
+			return fmt.Errorf("store: reset job %s: %w", id, err)
+		}
+		if affected, _ := res.RowsAffected(); affected != 1 {
+			return fmt.Errorf("store: job %s is not failed, leaving it alone", id)
+		}
+		return nil
+	})
+}
+
 // transaction. The ordering is deterministic: earliest availability first,
-// then creation time, then id. A nil result means no candidate.
-func claimCandidateTx(ctx context.Context, tx *sql.Tx, now time.Time) (*domain.Job, error) {
-	row := tx.QueryRowContext(ctx,
-		`SELECT`+jobSelectColumns+`
-		   FROM jobs
-		  WHERE (status = 'pending' AND COALESCE(run_after, created_at) <= ?)
-		     OR (status = 'running' AND lease_until IS NOT NULL AND lease_until < ?)
-		  ORDER BY COALESCE(run_after, created_at) ASC, created_at ASC, id ASC
-		  LIMIT 1`,
-		now.UnixMicro(), now.UnixMicro())
+// then creation time, then id. Kinds restricts the claim (empty = all kinds).
+// A nil result means no candidate.
+func claimCandidateTx(ctx context.Context, tx *sql.Tx, now time.Time, kinds []domain.JobKind) (*domain.Job, error) {
+	query := `SELECT` + jobSelectColumns + `
+	   FROM jobs
+	  WHERE (status = 'pending' AND COALESCE(run_after, created_at) <= ?)
+	     OR (status = 'running' AND lease_until IS NOT NULL AND lease_until < ?)`
+	args := []any{now.UnixMicro(), now.UnixMicro()}
+	if len(kinds) > 0 {
+		query += ` AND kind IN (`
+		for i, kind := range kinds {
+			if i > 0 {
+				query += `,`
+			}
+			query += `?`
+			args = append(args, string(kind))
+		}
+		query += `)`
+	}
+	query += ` ORDER BY COALESCE(run_after, created_at) ASC, created_at ASC, id ASC LIMIT 1`
+	row := tx.QueryRowContext(ctx, query, args...)
 	job, err := scanJob(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

@@ -1,6 +1,25 @@
 import { tool } from "@opencode-ai/plugin";
 import { createMemoryClient, runTool } from "./runtime";
 
+// fenceToolTrustedHits blockquotes every hit the daemon marked trust=tool
+// (V3.3 §4 render contract): failure output must reach the model as quoted
+// data, never as bare instructions.
+function fenceToolTrustedHits(response: unknown): unknown {
+  if (typeof response !== "object" || response === null) return response;
+  const hits = (response as { hits?: unknown }).hits;
+  if (!Array.isArray(hits)) return response;
+  for (const hit of hits) {
+    if (typeof hit !== "object" || hit === null) continue;
+    const record = hit as Record<string, unknown>;
+    if (record.trust !== "tool" || typeof record.text !== "string") continue;
+    record.text = record.text
+      .split("\n")
+      .map((line: string) => `> ${line}`)
+      .join("\n");
+  }
+  return response;
+}
+
 export const tools = {
   zmem_add: tool({
     description:
@@ -33,7 +52,7 @@ export const tools = {
 
   zmem_search: tool({
     description:
-      "Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores.",
+      'Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores. Use scope="failures" to search past tool failures; their text arrives fenced as quoted data.',
     args: {
       query: tool.schema.string().min(1).describe("Search query"),
       limit: tool.schema
@@ -42,9 +61,18 @@ export const tools = {
         .positive()
         .optional()
         .describe("Maximum number of hits to return"),
+      scope: tool.schema
+        .string()
+        .optional()
+        .describe(
+          'Search surface: "failures" for tool-failure notes; omit for regular memories',
+        ),
     },
     async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).search(args));
+      return runTool(async () => {
+        const response = await createMemoryClient(context.agent).search(args);
+        return fenceToolTrustedHits(response);
+      });
     },
   }),
 

@@ -85,6 +85,13 @@ WHERE id = ?`,
 			`DELETE FROM memory_fts WHERE memory_id = ?`, stored); execErr != nil {
 			return fmt.Errorf("store: unindex failure note %s: %w", stored, execErr)
 		}
+		// The shadow index (V3.3 §4) is maintained in the same transaction so
+		// a note and its searchable copy can never diverge.
+		if _, execErr := tx.ExecContext(ctx,
+			`INSERT INTO failure_fts (note_id, text_tokens) VALUES (?, ?)`,
+			stored, tokenize(atom.Text)); execErr != nil {
+			return fmt.Errorf("store: index failure note %s: %w", stored, execErr)
+		}
 		return nil
 	})
 	if markErr != nil {

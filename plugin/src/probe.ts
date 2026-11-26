@@ -19,6 +19,10 @@ export interface ProbeInput {
   contextAgent: boolean;
   chatMessageAgent: boolean;
   home: string;
+  /** C2 slot: whether this host exposes an assistant-message stream
+   * (V3.3 §5). False on every shipped host; the probe records it so the
+   * diagnostic never has to guess. */
+  assistantStream?: boolean;
   checkedAt?: string;
 }
 
@@ -28,6 +32,7 @@ export interface ProbeDocument {
   configKey: ConfigKey;
   contextAgent: boolean;
   chatMessageAgent: boolean;
+  assistantStream: boolean;
   checkedAt: string;
   home: string;
 }
@@ -96,6 +101,7 @@ export function writeProbe(path: string, input: ProbeInput): ProbeDocument {
     configKey: input.configKey,
     contextAgent: input.contextAgent,
     chatMessageAgent: input.chatMessageAgent,
+    assistantStream: input.assistantStream ?? false,
     checkedAt: input.checkedAt ?? new Date().toISOString(),
     home: input.home,
   };
@@ -123,8 +129,10 @@ export function probeInputFromEnv(
 export function writeStartupProbe(
   config: unknown,
   env: NodeJS.ProcessEnv = process.env,
+  assistantStream = false,
 ): ProbeDocument {
   const input = probeInputFromEnv(config, env);
+  input.assistantStream = assistantStream;
   return writeProbe(resolveProbePath(input.home, env), input);
 }
 
@@ -136,6 +144,7 @@ export function writeStartupProbe(
 export function writeHostProbe(
   hostVersion: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  assistantStream = false,
 ): ProbeDocument {
   const home = memoryHome(env);
   const capabilities = pinnedApiCapabilities();
@@ -147,6 +156,7 @@ export function writeHostProbe(
     configKey: configKeyFromEnv(env),
     contextAgent: capabilities.contextAgent,
     chatMessageAgent: capabilities.chatMessageAgent,
+    assistantStream,
     home,
   });
 }

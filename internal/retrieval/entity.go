@@ -156,6 +156,15 @@ func (l *EntityLane) Search(ctx context.Context, query string, filter Filter) ([
 		if !entityAtomVisible(atom, filter, at) {
 			continue
 		}
+		if filter.GrantedAgent != "" {
+			shared, err := l.Store.AtomSharedWith(ctx, atom.ID, filter.GrantedAgent, at)
+			if err != nil {
+				return nil, fmt.Errorf("retrieval: check grant for atom %s: %w", atom.ID, err)
+			}
+			if !shared {
+				continue
+			}
+		}
 		hits = append(hits, EntityHit{
 			Atom:     atom,
 			Rank:     len(hits) + 1,

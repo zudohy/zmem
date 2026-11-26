@@ -17,10 +17,10 @@ import (
 // driverName is the database/sql driver registered by modernc.org/sqlite.
 const driverName = "sqlite"
 
-// ftsTokenVersion identifies the tokenization scheme the FTS projection was
-// built with. Bump it whenever tokenize() changes so Open rebuilds the index
-// instead of silently serving stale tokens.
-const ftsTokenVersion = 2
+// ftsTokenVersion identifies the tokenization scheme both FTS projections were
+// built with. Bump it whenever tokenize() changes or a projection is added
+// so Open rebuilds the indexes instead of silently serving stale tokens.
+const ftsTokenVersion = 3
 
 // connectionPragmas are applied by the driver to every physical connection the
 // pool opens, so a freshly checked-out connection cannot silently fall back to

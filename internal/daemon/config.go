@@ -220,6 +220,10 @@ type Server struct {
 
 	store *store.Store
 	llm   *llm.Extractor
+	// llmBreaker guards the extractor's endpoint (design V3.3 §3): after 5
+	// consecutive failures it opens for 60s so a dying endpoint cannot clog
+	// the claim loop. Nil when no extractor is configured.
+	llmBreaker *llm.Breaker
 
 	addr           string
 	tlsConfig      *tls.Config
@@ -339,6 +343,9 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		writerCancel:   writerCancel,
 		extractQueue:   make(chan extractionRequest, extractionQueueSize),
 		extractCancel:  extractCancel,
+	}
+	if llmExtractor != nil {
+		server.llmBreaker = llm.NewBreaker(5, 60*time.Second)
 	}
 	server.startExtractionWorker(extractCtx)
 	server.startRunSweeper(extractCtx)

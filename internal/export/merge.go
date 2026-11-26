@@ -38,6 +38,9 @@ type MergeReport struct {
 	Conflicts  []MergeConflict `json:"conflicts,omitempty"`
 	BackupPath string          `json:"backup_path,omitempty"`
 	DryRun     bool            `json:"dry_run"`
+	// SourceMaxRecordedAt is the archive's adjudication tiebreak (F4),
+	// surfaced so the operator can audit clock-sensitive merges.
+	SourceMaxRecordedAt string `json:"source_max_recorded_at,omitempty"`
 }
 
 // Merge folds the active memories of a .mem archive into target without
@@ -67,6 +70,7 @@ func Merge(ctx context.Context, target *store.Store, src string, opts MergeOptio
 	if err != nil {
 		return report, err
 	}
+	report.SourceMaxRecordedAt = m.SourceMaxRecordedAt
 
 	tempDir, err := os.MkdirTemp("", ".mem-merge-*")
 	if err != nil {

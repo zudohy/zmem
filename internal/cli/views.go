@@ -145,6 +145,9 @@ type searchHitJSON struct {
 	Text    string            `json:"text"`
 	Score   float64           `json:"score"`
 	Details searchDetailsJSON `json:"details"`
+	// Trust marks failure-facet hits (V3.3 §4) so callers can fence tool
+	// output before rendering it.
+	Trust string `json:"trust,omitempty"`
 }
 
 type searchResponse struct {
@@ -179,6 +182,7 @@ type daemonSearchHit struct {
 	BaseScore float64    `json:"base_score"`
 	Fusion    fusionJSON `json:"fusion"`
 	Decay     decayJSON  `json:"decay"`
+	Trust     string     `json:"trust,omitempty"`
 }
 
 type daemonSearchResponse struct {
@@ -216,6 +220,7 @@ type reextractResponse struct {
 	Removed       []string               `json:"removed"`
 	Unchanged     []string               `json:"unchanged"`
 	Pending       []pendingCandidateJSON `json:"pending"`
+	FailedReset   int                    `json:"failed_reset,omitempty"`
 }
 
 type doctorResponse struct {
@@ -380,6 +385,7 @@ func searchHitFromDaemon(hit daemonSearchHit) searchHitJSON {
 		ID:    hit.ID,
 		Text:  hit.Text,
 		Score: hit.Score,
+		Trust: hit.Trust,
 		Details: searchDetailsJSON{
 			BaseScore: hit.BaseScore,
 			Fusion:    hit.Fusion,
