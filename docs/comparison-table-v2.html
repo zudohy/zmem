@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem vs 成熟记忆系统 · V2.1 后对比与评分</title>
+<style>
+  :root { --ok:#2e7d32; --no:#b71c1c; --mid:#9a6b00; --line:#d0d0d0; --zebra:#f6f8fa; --zcol:#fff4ea; }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; margin:0; color:#1e1e1e; }
+  main { max-width:1400px; margin:0 auto; padding:26px 20px 60px; }
+  h1 { font-size:23px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:20px; }
+  h2 { font-size:16px; margin:28px 0 8px; border-left:4px solid #b85f1d; padding-left:8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+  thead th { background:#263238; color:#fff; white-space:nowrap; position:sticky; top:0; }
+  thead th.z { background:#b85f1d; }
+  tbody tr:nth-child(even){ background:var(--zebra); }
+  td.zcol { background:var(--zcol); }
+  .c { text-align:center; white-space:nowrap; font-weight:600; }
+  .yes{color:var(--ok);} .no{color:var(--no);} .part{color:var(--mid);}
+  .num { text-align:center; font-weight:700; }
+  .up { color:var(--ok); font-size:11px; }
+  tfoot td { background:#eceff1; font-weight:700; }
+  .legend { font-size:12.5px; color:#555; margin-top:8px; }
+  .note { font-size:12.5px; color:#555; margin-top:10px; line-height:1.7; }
+</style>
+</head>
+<body>
+<main>
+<h1>zmem vs 成熟记忆系统 · V2.1 实施后的对比与评分</h1>
+<div class="sub">2026-11-25 · V2.1 已落地 24 项（commit 61352ff）· 同口径更新自 2026-11-24 初版对比 · 完整分析见 docs/ANALYSIS.zh-CN.md</div>
+
+<h2>表 1 · 能力矩阵（V2.1 后）</h2>
+<div class="wrap"><table>
+<thead><tr><th>能力</th><th class="z">zmem (V2.1)</th><th>mem0</th><th>Letta</th><th>Zep</th><th>LangMem</th><th>Basic Memory</th></tr></thead>
+<tbody>
+  <tr><td>语义/向量检索</td><td class="c zcol part">△ 可选端点默认关</td><td class="c yes">✓ 主信号</td><td class="c yes">✓ archival</td><td class="c yes">✓ 三路之一</td><td class="c yes">✓</td><td class="c yes">✓ 混合+rerank</td></tr>
+  <tr><td>词法 BM25</td><td class="c zcol yes">✓ 标识符感知 <span class="up">▲V2.1</span></td><td class="c yes">✓</td><td class="c no">—</td><td class="c yes">✓</td><td class="c no">—</td><td class="c yes">✓</td></tr>
+  <tr><td>实体/图 lane</td><td class="c zcol yes">✓ 投影</td><td class="c yes">✓ 加权</td><td class="c no">✗</td><td class="c yes">✓ 本体</td><td class="c no">✗</td><td class="c yes">✓ wikilink</td></tr>
+  <tr><td>图遍历检索</td><td class="c zcol no">✗ one-hop</td><td class="c no">✗</td><td class="c no">✗</td><td class="c yes">✓ BFS</td><td class="c no">✗</td><td class="c yes">✓ bm_context</td></tr>
+  <tr><td>矛盾自动失效</td><td class="c zcol yes">✓ LLM delete→valid_to <span class="up">▲V2.1</span></td><td class="c part">△ v1有/v3无</td><td class="c part">手动</td><td class="c yes">✓ t_invalid</td><td class="c yes">✓ update/delete</td><td class="c part">人工</td></tr>
+  <tr><td>提取时 update/delete 决策</td><td class="c zcol yes">✓ 三决策+候选召回 <span class="up">▲V2.1</span></td><td class="c part">△ v3 ADD-only</td><td class="c part">agent 自管</td><td class="c yes">✓ 边比对</td><td class="c yes">✓ 三操作</td><td class="c no">n/a</td></tr>
+  <tr><td>提取可靠性（重试/状态）</td><td class="c zcol yes">✓ jobs 表+租约 <span class="up">▲V2.1</span></td><td class="c yes">✓ 异步 event</td><td class="c no">—</td><td class="c part">△</td><td class="c yes">✓ background</td><td class="c no">✗</td></tr>
+  <tr><td>提取质量门/成本控制</td><td class="c zcol yes">✓ 乱码门+30runes门 <span class="up">▲V2.1</span></td><td class="c no">✗</td><td class="c no">—</td><td class="c no">✗</td><td class="c no">—</td><td class="c no">✗</td></tr>
+  <tr><td>sleep-time / 后台整理</td><td class="c zcol no">✗ 仅 Core Blocks 排序 <span class="up">▲V2.1</span></td><td class="c part">△ 异步管线</td><td class="c yes">✓ 专职 agent</td><td class="c yes">✓ 社区摘要</td><td class="c yes">✓ background</td><td class="c no">✗</td></tr>
+  <tr><td>core memory 一等块</td><td class="c zcol part">△ importance≥0.9 置顶 <span class="up">▲V2.1</span></td><td class="c no">✗</td><td class="c yes">✓</td><td class="c no">✗</td><td class="c part">△ profile</td><td class="c part">△ frontmatter</td></tr>
+  <tr><td>程序性记忆</td><td class="c zcol no">✗</td><td class="c no">✗</td><td class="c part">△ 工具行为</td><td class="c no">✗</td><td class="c yes">✓ optimizer</td><td class="c no">✗</td></tr>
+  <tr><td>默认 TTL / 自动遗忘</td><td class="c zcol yes">✓ 按 kind TTL+续期 cap+定时 prune <span class="up">▲V2.1</span></td><td class="c part">△ expired</td><td class="c part">主动整理</td><td class="c part">△ 失效边</td><td class="c no">—</td><td class="c no">✗</td></tr>
+  <tr><td>过程数据（工具/运行捕获）</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+  <tr><td>对话双方完整捕获</td><td class="c zcol part">△ 用户侧+spool；assistant 受阻于宿主 API</td><td class="c no">✗</td><td class="c yes">✓</td><td class="c yes">✓ episode</td><td class="c no">—</td><td class="c part">文件即对话</td></tr>
+  <tr><td>证据 span 回链（claim 级）</td><td class="c zcol yes">✓</td><td class="c no">✗</td><td class="c no">✗</td><td class="c part">△ episode 级</td><td class="c no">✗</td><td class="c part">△ 文件级</td></tr>
+  <tr><td>actor 审计日志</td><td class="c zcol yes">✓ 独家</td><td class="c part">△ ADD 历史</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c part">git</td></tr>
+  <tr><td>脱敏入库（围栏感知）</td><td class="c zcol yes">✓ 独家 <span class="up">▲V2.1</span></td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+  <tr><td>注入治理（provenance/fence）</td><td class="c zcol yes">✓ 日期+stale+引用块 <span class="up">▲V2.1</span></td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td></tr>
+  <tr><td>导入合并（不毁数据）</td><td class="c zcol yes">✓ --merge+dry-run <span class="up">▲V2.1</span></td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">—</td><td class="c part">△ 文件同步</td></tr>
+  <tr><td>租户 / operator 边界</td><td class="c zcol yes">✓</td><td class="c part">平台账号</td><td class="c part">平台账号</td><td class="c part">平台账号</td><td class="c part">依赖宿主</td><td class="c part">OS</td></tr>
+  <tr><td>单二进制本地优先</td><td class="c zcol yes">✓ 独家</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c no">✗</td><td class="c part">△ pip 服务</td></tr>
+  <tr><td>多机同步</td><td class="c zcol part">△ .mem 手动搬运+merge</td><td class="c yes">✓ 平台</td><td class="c yes">✓ 平台</td><td class="c yes">✓ 平台</td><td class="c part">依赖宿主</td><td class="c part">△ 可选云</td></tr>
+</tbody>
+</table></div>
+<p class="legend">图例：<b class="yes">✓</b> 具备 · <b class="part">△</b> 部分具备 · <b class="no">✗</b> 不具备 · <span class="up">▲V2.1</span> = 本轮新增/升级 · zmem 列高亮。</p>
+
+<h2>表 2 · 加权评分（10 分制）</h2>
+<div class="wrap"><table>
+<thead><tr><th>维度</th><th>权重</th><th>zmem V2.1前</th><th class="z">zmem V2.1后</th><th>mem0</th><th>Zep</th><th>Letta</th><th>Basic Mem</th><th>LangMem</th></tr></thead>
+<tbody>
+  <tr><td>采集提取精准</td><td class="num">20%</td><td class="num">4.0</td><td class="num zcol">7.0 <span class="up">+3.0</span></td><td class="num">8.0</td><td class="num">7.5</td><td class="num">6.5</td><td class="num">6.0</td><td class="num">6.5</td></tr>
+  <tr><td>记忆完善度</td><td class="num">20%</td><td class="num">3.5</td><td class="num zcol">6.5 <span class="up">+3.0</span></td><td class="num">7.0</td><td class="num">8.0</td><td class="num">7.5</td><td class="num">6.5</td><td class="num">6.0</td></tr>
+  <tr><td>检索质量</td><td class="num">20%</td><td class="num">4.0</td><td class="num zcol">6.5 <span class="up">+2.5</span></td><td class="num">8.0</td><td class="num">8.0</td><td class="num">6.0</td><td class="num">6.5</td><td class="num">5.5</td></tr>
+  <tr><td>移植性/运维</td><td class="num">10%</td><td class="num">3.0</td><td class="num zcol">7.0 <span class="up">+4.0</span></td><td class="num">5.0</td><td class="num">4.0</td><td class="num">5.0</td><td class="num">7.0</td><td class="num">5.0</td></tr>
+  <tr><td>安全与治理</td><td class="num">10%</td><td class="num">9.0</td><td class="num zcol">9.5 <span class="up">+0.5</span></td><td class="num">4.5</td><td class="num">4.5</td><td class="num">4.5</td><td class="num">5.5</td><td class="num">4.0</td></tr>
+  <tr><td>记忆科学深度</td><td class="num">10%</td><td class="num">1.5</td><td class="num zcol">2.5 <span class="up">+1.0</span></td><td class="num">7.0</td><td class="num">8.5</td><td class="num">9.0</td><td class="num">4.0</td><td class="num">8.0</td></tr>
+  <tr><td>工程质量</td><td class="num">10%</td><td class="num">8.5</td><td class="num zcol">9.0 <span class="up">+0.5</span></td><td class="num">7.0</td><td class="num">7.5</td><td class="num">7.0</td><td class="num">7.0</td><td class="num">6.5</td></tr>
+</tbody>
+<tfoot>
+  <tr><td>加权总分</td><td class="num">100%</td><td class="num">4.4</td><td class="num zcol">6.8 <span class="up">+2.4</span></td><td class="num">7.0</td><td class="num">7.1</td><td class="num">6.9</td><td class="num">6.3</td><td class="num">6.1</td></tr>
+  <tr><td>排名（六者中）</td><td></td><td class="num">—</td><td class="num zcol">并列第 2</td><td class="num">3</td><td class="num">1</td><td class="num">4</td><td class="num">5</td><td class="num">6</td></tr>
+</tfoot>
+</table></div>
+<p class="legend">对手分数为同尺度粗略校准分（产品形态不同，仅作定位参考）；zmem 两列为同一口径前后对照。</p>
+
+<h2>结论</h2>
+<p class="note">
+① <b>差距分布根本改变</b>：V2.1 前全线落后；剩余差距集中在两处——语义检索默认接通（纯工程）与整理层（素材已就位）。<br>
+② <b>单项冠军与垫底并存</b>：安全治理 9.5 六者第一（且是唯一无平台依赖做到这个分数的）；记忆科学 2.5 六者垫底。<br>
+③ <b>过 8 分的路径</b>：语义 lane 默认开（约 +0.3~0.4）+ 整理层四件套（约 +0.5），恰为待续清单前部；C2 assistant 捕获解锁后可再 +0.3。<br>
+④ <b>定位一句话</b>：治理面第一梯队、记忆科学末位的「可取证本地过程记忆系统」——生态位仍无对手，短板都是已排队、已设计、可接续的。
+</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem 对比评分 · V3-A 后</title>
+<style>
+  :root { --ok:#2e7d32; --no:#b71c1c; --mid:#9a6b00; --line:#d0d0d0; --zebra:#f6f8fa; --zcol:#fff4ea; }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; margin:0; color:#1e1e1e; }
+  main { max-width:1400px; margin:0 auto; padding:26px 20px 60px; }
+  h1 { font-size:23px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:20px; }
+  h2 { font-size:16px; margin:28px 0 8px; border-left:4px solid #b85f1d; padding-left:8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+  thead th { background:#263238; color:#fff; white-space:nowrap; position:sticky; top:0; }
+  thead th.z { background:#b85f1d; }
+  tbody tr:nth-child(even){ background:var(--zebra); }
+  td.zcol { background:var(--zcol); }
+  .c { text-align:center; white-space:nowrap; font-weight:600; }
+  .yes{color:var(--ok);} .no{color:var(--no);} .part{color:var(--mid);}
+  .num { text-align:center; font-weight:700; }
+  .up { color:var(--ok); font-size:11px; }
+  tfoot td { background:#eceff1; font-weight:700; }
+  .legend { font-size:12.5px; color:#555; margin-top:8px; }
+  .note { font-size:12.5px; color:#555; margin-top:10px; line-height:1.7; }
+</style>
+</head>
+<body>
+<main>
+<h1>zmem vs 成熟记忆系统 · V3-A 后评分</h1>
+<div class="sub">2026-11-25 · 距上次评分新增 3 项（V3 F1/F3/F2+C6）· 累计落地 27 项 · 同口径第三版</div>
+
+<h2>表 1 · 加权评分（10 分制）</h2>
+<div class="wrap"><table>
+<thead><tr><th>维度</th><th>权重</th><th>V2.1前</th><th>V2.1后</th><th class="z">V3-A后</th><th>mem0</th><th>Zep</th><th>Letta</th><th>Basic Mem</th></tr></thead>
+<tbody>
+  <tr><td>采集提取精准</td><td class="num">20%</td><td class="num">4.0</td><td class="num">7.0</td><td class="num zcol">7.2 <span class="up">+0.2</span></td><td class="num">8.0</td><td class="num">7.5</td><td class="num">6.5</td><td class="num">6.0</td></tr>
+  <tr><td>记忆完善度</td><td class="num">20%</td><td class="num">3.5</td><td class="num">6.5</td><td class="num zcol">6.7 <span class="up">+0.2</span></td><td class="num">7.0</td><td class="num">8.0</td><td class="num">7.5</td><td class="num">6.5</td></tr>
+  <tr><td>检索质量</td><td class="num">20%</td><td class="num">4.0</td><td class="num">6.5</td><td class="num zcol">6.5</td><td class="num">8.0</td><td class="num">8.0</td><td class="num">6.0</td><td class="num">6.5</td></tr>
+  <tr><td>移植性/运维</td><td class="num">10%</td><td class="num">3.0</td><td class="num">7.0</td><td class="num zcol">7.1 <span class="up">+0.1</span></td><td class="num">5.0</td><td class="num">4.0</td><td class="num">5.0</td><td class="num">7.0</td></tr>
+  <tr><td>安全与治理</td><td class="num">10%</td><td class="num">9.0</td><td class="num">9.5</td><td class="num zcol">9.6 <span class="up">+0.1</span></td><td class="num">4.5</td><td class="num">4.5</td><td class="num">4.5</td><td class="num">5.5</td></tr>
+  <tr><td>记忆科学深度</td><td class="num">10%</td><td class="num">1.5</td><td class="num">2.5</td><td class="num zcol">2.5</td><td class="num">7.0</td><td class="num">8.5</td><td class="num">9.0</td><td class="num">4.0</td></tr>
+  <tr><td>工程质量</td><td class="num">10%</td><td class="num">8.5</td><td class="num">9.0</td><td class="num zcol">9.1 <span class="up">+0.1</span></td><td class="num">7.0</td><td class="num">7.5</td><td class="num">7.0</td><td class="num">7.0</td></tr>
+</tbody>
+<tfoot>
+  <tr><td>加权总分</td><td class="num">100%</td><td class="num">4.4</td><td class="num">6.8</td><td class="num zcol">6.9 <span class="up">+0.1</span></td><td class="num">7.0</td><td class="num">7.1</td><td class="num">6.9</td><td class="num">6.3</td></tr>
+  <tr><td>排名（六者中）</td><td></td><td class="num">—</td><td class="num">并列2</td><td class="num zcol">并列2/3</td><td class="num">3</td><td class="num">1</td><td class="num">并列2/3</td><td class="num">5</td></tr>
+</tfoot>
+</table></div>
+<p class="legend">+0.x 为 V3-A 三项带来的增量：F1（写入墙）→安全；F3（截断对称）→采集；F2+C6（死信重放+reextract 纠错通道）→采集与完善；reextract 运维工具 →移植。</p>
+
+<h2>表 2 · 本轮变化明细</h2>
+<div class="wrap"><table>
+<thead><tr><th>变化</th><th>能力面</th><th>对手参照</th><th>差距变化</th></tr></thead>
+<tbody>
+  <tr><td>F2+C6 死信重放 + reextract diff/apply</td><td>提取纠错闭环：失败任务可重放、历史事件可对账重提取</td><td>mem0 无纠错通道；LangMem 依赖应用层自建</td><td class="c yes">独家能力 +1</td></tr>
+  <tr><td>F1 importance 写入墙</td><td>Core Blocks 成为机制保护区而非约定</td><td>无对手有此分层</td><td class="c yes">独家治理 +1</td></tr>
+  <tr><td>F3 截断对称</td><td>长文档不再拒收，与正文路径同构</td><td>各家长短不一</td><td class="c part">追平</td></tr>
+</tbody></table></div>
+
+<h2>结论</h2>
+<p class="note">
+① 总分 6.8 → <b>6.9</b>：增量小是诚实的——V3-A 做的是「纠错与治理」，不是「能力跃迁」。<br>
+② 排名进入「并列第 2/3」区间（与 mem0/Letta 纠缠）：差距已小于评分噪声，对手分数本身也是粗略校准。<br>
+③ <b>下一个显著分岔点依然是那两个</b>：V3 §1/§2（检索信号经济学，预估 +0.3~0.4，直接对攻 mem0/Zep 的主场）与整理层（预估 +0.5，但对手是 Letta/Zep 的强项，追平即胜利）。<br>
+④ 生态位维度（过程记忆/可取证/单二进制）依旧六者独家——总分纠缠不改变「没有可替代者」的事实。
+</p>
+</main>
+</body>
+</html>

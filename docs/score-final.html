@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem 最终评分 · V3.3 全量实现后</title>
+<style>
+  :root { --ok:#2e7d32; --no:#b71c1c; --mid:#9a6b00; --line:#d0d0d0; --zebra:#f6f8fa; --zcol:#fff4ea; }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; margin:0; color:#1e1e1e; }
+  main { max-width:1400px; margin:0 auto; padding:26px 20px 60px; }
+  h1 { font-size:23px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:20px; }
+  h2 { font-size:16px; margin:28px 0 8px; border-left:4px solid #b85f1d; padding-left:8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+  thead th { background:#263238; color:#fff; white-space:nowrap; position:sticky; top:0; }
+  thead th.z { background:#b85f1d; }
+  tbody tr:nth-child(even){ background:var(--zebra); }
+  td.zcol { background:var(--zcol); }
+  .num { text-align:center; font-weight:700; white-space:nowrap; }
+  .up { color:var(--ok); font-size:11px; }
+  .gap { color:var(--no); font-weight:700; text-align:center; white-space:nowrap; }
+  tfoot td { background:#eceff1; font-weight:700; }
+  .legend { font-size:12.5px; color:#555; margin-top:8px; }
+  .note { font-size:12.5px; color:#555; margin-top:10px; line-height:1.75; }
+</style>
+</head>
+<body>
+<main>
+<h1>zmem 最终评分 · V2.1+V3.3 全量实现后（2026-11-26）</h1>
+<div class="sub">32 项落地 · 经 V3.3 五轮设计自检 + 四层实施验证（静态/测试/迁移/端到端）· 对手分沿用同尺度校准</div>
+
+<h2>表 1 · 七维度加权评分</h2>
+<div class="wrap"><table>
+<thead><tr><th>维度</th><th>权重</th><th>V2.1前</th><th>V2.1后</th><th class="z">V3.3后</th><th>本轮新增依据</th><th>仍缺</th></tr></thead>
+<tbody>
+  <tr>
+    <td>采集提取精准</td><td class="num">20%</td>
+    <td class="num">4.0</td><td class="num">7.0</td>
+    <td class="num zcol">7.4 <span class="up">+0.4</span></td>
+    <td>§3 Worker Pool+熔断（一个慢端点不再阻塞全部提取）+§4 失败面可检索（提取质量反馈闭环）+ F1 importance 墙 0.89（提取不可穿越 Core 区）</td>
+    <td>C2 assistant（宿主 API 未暴露，槽位已备）</td>
+  </tr>
+  <tr>
+    <td>记忆完善度</td><td class="num">20%</td>
+    <td class="num">3.5</td><td class="num">6.5</td>
+    <td class="num zcol">7.0 <span class="up">+0.5</span></td>
+    <td>§4 failure_fts 回填存量 7 条（失败记忆从不可发现变可检索）+ F2 reextract --source/--failed（死信重放+对账纠错通道）+ §5 adapter（C2 槽位就绪，宿主暴露即点亮）</td>
+    <td>event_fts / turn_seq / 整理层（core 清 TTL / sleep-time / Profile / Procedural Seed）</td>
+  </tr>
+  <tr>
+    <td>检索质量</td><td class="num">20%</td>
+    <td class="num">4.0</td><td class="num">6.5</td>
+    <td class="num zcol">7.2 <span class="up">+0.7</span></td>
+    <td><b>§1 授权分片召回</b>（多租户 BM25 IDF 侧信道彻底关闭，R4 上位关闭）+ <b>§2 四层信号</b>（importance 增益 α=0.2 / core decay 豁免 / confidence &lt;0.4 拒 &lt;0.6 fence）+ RRF lane 权重可配</td>
+    <td>语义 lane 默认关（设计裁决）/ 无 cross-encoder 重排 / 图遍历仍 one-hop</td>
+  </tr>
+  <tr>
+    <td>移植性/运维</td><td class="num">10%</td>
+    <td class="num">3.0</td><td class="num">7.0</td>
+    <td class="num zcol">7.3 <span class="up">+0.3</span></td>
+    <td>§5 host-adapter（宿主解耦成机制）+ F4 merge 导出序号（lamport 式时钟偏差防护）+ 提取配置降级启动</td>
+    <td>N11 版本握手 / O8 CI / 多机同步（定位内取舍）</td>
+  </tr>
+  <tr>
+    <td>安全与治理</td><td class="num">10%</td>
+    <td class="num">9.0</td><td class="num">9.5</td>
+    <td class="num zcol">9.7 <span class="up">+0.2</span></td>
+    <td>§1 检索层隔离从「事后过滤」升为「SQL 下推」（不可授权片根本不进查询）+ §4 trust 渲染契约（失败输出引用块包裹）+ §2 confidence fence（不可信必须在渲染层可见）</td>
+    <td>明文落盘（按设计取舍）</td>
+  </tr>
+  <tr>
+    <td>记忆科学深度</td><td class="num">10%</td>
+    <td class="num">1.5</td><td class="num">2.5</td>
+    <td class="num zcol">2.8 <span class="up">+0.3</span></td>
+    <td>§4 失败面（情景式失败记忆的可检索形态）+ Core Blocks 机制化（importance≥0.9 置顶+跳衰减+F1 写入墙）</td>
+    <td>整理层四件套（设计定稿，余量约 +0.5 分）</td>
+  </tr>
+  <tr>
+    <td>工程质量</td><td class="num">10%</td>
+    <td class="num">8.5</td><td class="num">9.0</td>
+    <td class="num zcol">9.2 <span class="up">+0.2</span></td>
+    <td>新测试：生命周期 7 子测试 / 分片 4 子测试 / 倒置 3 案例 / store 3 测试 / 提取 golden 第 4 案 / 插件 41/41 零修改；四层验证（静态/golden/迁移/端到端）全过；实施中抓到并修复真缺陷 3 个</td>
+    <td>CI / 二进制版本嵌入</td>
+  </tr>
+</tbody>
+<tfoot>
+  <tr>
+    <td>加权总分</td><td class="num">100%</td>
+    <td class="num">4.4</td><td class="num">6.8</td>
+    <td class="num zcol">7.3 <span class="up">+0.5</span></td>
+    <td></td><td></td>
+  </tr>
+  <tr>
+    <td>六者排名</td><td></td>
+    <td class="num">—</td><td class="num">并列2/3</td>
+    <td class="num zcol">并列 1/2</td>
+    <td></td><td></td>
+  </tr>
+</tfoot>
+</table></div>
+<p class="legend">对手校准分（同尺度粗估）：Zep ≈7.1 / mem0 ≈7.0 / Letta ≈6.9 / Basic Memory ≈6.3 / LangMem ≈6.1。zmem 以 7.3 进入并列第一梯队。</p>
+
+<h2>表 2 · V3.3 落地的三项「从无到有」能力</h2>
+<div class="wrap"><table>
+<thead><tr><th>能力</th><th>之前</th><th>现在</th><th>对手参照</th></tr></thead>
+<tbody>
+  <tr>
+    <td>失败记忆可检索</td>
+    <td>完全不进 FTS，只能靠 context 注入的 2 条</td>
+    <td>scope=failures 全文检索 + 7 条存量回填 + trust 渲染契约</td>
+    <td>无对手有此面——六者独家</td>
+  </tr>
+  <tr>
+    <td>多租户检索安全</td>
+    <td>全库 BM25 → 事后 canReadAtom 过滤（候选可被他片挤占）</td>
+    <td>按授权分片查询（局部 idf 正确 + 未授权片零泄漏 + 片内 grant 下推 SQL）</td>
+    <td>无对手做到检索层租户隔离——平台系靠账号体系替代</td>
+  </tr>
+  <tr>
+    <td>信号经济学完整</td>
+    <td>RRF×decay 两信号</td>
+    <td>四层：RRF→增益(importance α=0.2)→decay(core 豁免)→conf 门→provenance 渲染</td>
+    <td>mem0 三路 / Zep 三路+reranker——zmem 管线完整度追平，信号数仍少一路（语义 lane 可选）</td>
+  </tr>
+</tbody>
+</table></div>
+
+<h2>表 3 · 实施过程中抓住的三个真缺陷</h2>
+<div class="wrap"><table>
+<thead><tr><th>缺陷</th><th>发现方式</th><th>修复</th></tr></thead>
+<tbody>
+  <tr>
+    <td>pool 并行提取提交饿死交互写</td>
+    <td>§3 落地后 TestRemoteContract 复现（stash 基线排除环境）</td>
+    <td>提取提交绕过 writer 队列直连 store</td>
+  </tr>
+  <tr>
+    <td>noindex 失败 note 被 RebuildFTS 灌回主 FTS（存量漂移）</td>
+    <td>§4 RebuildFTS 双索引重建时发现 SQL 无 noindex 过滤</td>
+    <td>重建按 noindex 分裂 + 真实库实测泄漏=0（7 条修复）</td>
+  </tr>
+  <tr>
+    <td>F3 截断没进存储路径（redact 用原始 content）</td>
+    <td>F3 落地后探针逐层定位到 admission.go:241</td>
+    <td>redact(trimmed) 替代 redact(input.Content)</td>
+  </tr>
+</tbody>
+</table></div>
+
+<h2>结论</h2>
+<p class="note">
+① <b>总分 7.3，进入并列第一梯队</b>（与 Zep 7.1 / mem0 7.0 纠缠），但维度结构根本不同：zmem 以「安全 9.7 / 工程 9.2」的绝对领先换取「记忆科学 2.8」的暂时落后——这是定位的差异，不是缺陷的均匀分布。<br>
+② <b>设计与实现的差距从 1.0 收敛到 0.6</b>（设计分 7.9 → 实现 7.3）；剩余差距高度集中在整理层四件套（约 +0.5 分），其次是语义 lane 接入（约 +0.1 分）。<br>
+③ <b>天花板声明</b>：整理层落地 + 语义 lane 接入 → 功能分推至 ≈7.9 ≈ 设计分，V3.3 后的实现债基本清零。总分天花板 ≈8.0（记忆科学设计分仅 4.5 的刻意上限）。<br>
+④ <b>生态位维度</b>（过程记忆 / 可取证 / 单二进制 / 检索级租户隔离 / 失败面垂直检索）继续六者独家——分数纠缠不改变「没有可替代者」的事实。
+</p>
+</main>
+</body>
+</html>

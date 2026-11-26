@@ -167,16 +167,26 @@
   <li>L1 定时 prune：daemon 启动 1 分钟后首次、此后每 24h 按 namespace 执行 Prune（<code>run_sweeper.go</code> startPruneSweeper）</li>
   <li>RRF lane 权重：<code>LaneWeights</code>＋<code>FuseRRFWeighted</code>＋<code>HybridSearcher.Weights</code>，零值保持 golden 排序（<code>fusion.go</code>）</li>
   <li>Core Blocks：importance ≥0.9 置顶注入（<code>context_handlers.go</code> orderCoreFirst；高分写入权保留给整理层/operator）</li>
+  <li>V3 F1：提取 importance 墙 0.89——LLM 输出再高也进不了 core 区（<code>llm_extract.go</code> cappedImportance）</li>
+  <li>V3 F3：超长 prompt 截断入库（首尾+标记+content_truncated 元数据+truncated_runes 报告），修复了截断后未接入存储路径的真 bug（redact 用原文）；测试改判新契约</li>
+  <li>V3 F2：死信重放完整落地——<code>store.ResetJob</code>（failed→pending 保幂等键）、<code>/v1/reextract</code>（单事件 diff/apply + <code>--failed</code> 批量重放，复用质量门/候选召回/commitLLM）、CLI <code>reextract --source/--apply/--failed</code>；C6 随此关闭</li>
+  <li>V3 F4：导出 manifest 加 exported_at + source_max_recorded_at（lamport 式裁决序号），merge 报告回显该值供审计（<code>export.go</code>、<code>merge.go</code>）</li>
+  <li>V3 F5：保护式 scrub——>180d 且无活跃 atom 引用的 message 事件内容清空（行/哈希/审计保留），进 daemon 每日 sweeper（<code>source_events.go</code>、<code>run_sweeper.go</code>）</li>
+  <li>V3 §3：提取 Worker Pool（默认 3，MEMORY_EXTRACT_WORKERS 可配）+ ClaimJob KindFilter（extract 专用，不抢未来 consolidate）+ LLM 端点熔断器（5 败/60s/半开单探测，<code>llm/breaker.go</code>）。实施中抓到并修复真缺陷：<b>pool 并行提取提交会堵死交互写</b>（TestRemoteContract 复现）→ 提取提交绕过 writer 队列直连 store（WithWriteTx 仍串行），该交互 V3 设计文本未预见，已回写为实施注记</li>
+  <li>V3 A1 授权分片召回（v3.2 两层版）：Filter.GrantedAgent + FTS EXISTS(shares) 下推 + entity lane grant 检查 + <code>FuseSharded</code> 跨片 RRF（rank-only 归一化）+ <code>SearchSharded</code> + daemon <code>agentShards</code>（自己 ns 全放行 + 有 grants 的 ns 只放行 granted atom）；<b>多租户 BM25 IDF 侧信道关闭，R4 由上位覆盖</b>；提取候选收敛到事件自己的 namespace（<code>fts.go</code>、<code>entity.go</code>、<code>fusion.go</code>、<code>shares_query.go</code>、<code>handlers.go</code>）</li>
+  <li>V3 A2 四层信号分离：增益层 <code>ApplyImportanceGain</code>（α=0.2，管线顺序 RRF→增益→decay 写死）+ decay core 豁免（importance≥0.9 跳衰减，<code>CoreImportanceThreshold</code> 与注入置顶共用）+ confidence 质量门（提取 &lt;0.4 拒入 golden 案例钉死；注入 0&lt;conf&lt;0.6 入 untrusted fence，零值=未设不围栏）</li>
+  <li>V3 §4 failure 垂直检索面：迁移 009（failure_fts 影子索引）+ UpsertFailureNote 同事务维护 + <b>所有状态变更路径摘除挂钩</b>（updateAtomStatusTx）+ RebuildFTS 双索引重建（顺带修复存量漂移：noindex=1 的失败 note 此前会被灌回主 FTS）+ <code>SearchFailureNotes</code>（ns 过滤）+ daemon <code>scope=failures</code> 路由（hit 带 trust 字段）+ CLI <code>search --failures</code> + 插件 fence 渲染契约（trust=tool 的文本引用块包裹）；生命周期测试 7 子测试全绿</li>
+  <li>V3 §5 host-adapter：<code>host-adapter.ts</code> 定义 HostCapabilities（assistantStream=否的 C2 槽位）+ HostAdapter 接口 + V1/V2 适配器（委托现有 hooks/v2-hooks，零 hook 逻辑改动）+ probe 落盘 assistantStream 字段 + 两入口收薄为「构造适配器→读能力→委托注册」；验收：41/41 测试零修改通过，typecheck 清</li>
   <li>已排除：O2（zmem.lock 文件按设计惰性存在，真凶是 O1）；N12（CLI 兜底本就是 /health 短超时探测，cli.go:190）</li>
   <li>受阻：C2 assistant 捕获——已安装的 <code>@opencode-ai/plugin</code> 包类型面没有 assistant/chat.message 钩子，需宿主暴露后才能实现（已核实，非工作量问题）</li>
 </ul>
 
-<h2>待续（下一轮）</h2>
+<h2>待续（下一阶段）</h2>
 <ul class="fix">
-  <li>P2：C6 reextract 落地（API+CLI diff/apply）、event_fts 原始层只读索引、turn_seq 对话重建</li>
-  <li>P3：R4 租户候选池、N8 search --kind/--since/--trust/--source 过滤器、R1 语义端点接入（可选默认关）</li>
-  <li>整理层余量：Sleep-time Worker（近重复合并）、Profile 受管护视图、Procedural Seed 记录层、社区摘要（>50 实体阈值）</li>
-  <li>P4：N11 版本握手（需插件生命周期挂点）、N10 host-adapter 抽象、O8 最小 CI、L2 容量治理</li>
+  <li>V2.1 原队列余量：event_fts、turn_seq、N8、R1；整理层四件套（V2.1 §4 定稿）——core 清 TTL 随整理层交付</li>
+  <li>OPERATOR.md 两条注记：scrub 顺序（先导出再 scrub）+ span 不可回放说明</li>
+  <li><b>环境项</b>：opencode-hooks-smoke.ps1 的「server entry loaded」日志断言在未改动 HEAD 上同样失败（已基线），OpenCode 日志格式与脚本断言不匹配，脚本需随宿主版本更新</li>
+  <li>V3.3 至此 A1/A2/A3/B/C 全部实现；唯一受阻项仍为 C2 assistant 捕获（宿主 API 未暴露，adapter 槽位已就绪）</li>
 </ul>
 </main>
 </body>

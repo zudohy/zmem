@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem 设计完整度 vs 功能完整度</title>
+<style>
+  :root { --ok:#2e7d32; --no:#b71c1c; --mid:#9a6b00; --line:#d0d0d0; --zebra:#f6f8fa; --dcol:#e8f0fe; --fcol:#fff4ea; }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; margin:0; color:#1e1e1e; }
+  main { max-width:1300px; margin:0 auto; padding:26px 20px 60px; }
+  h1 { font-size:23px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:20px; }
+  h2 { font-size:16px; margin:28px 0 8px; border-left:4px solid #b85f1d; padding-left:8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+  thead th { background:#263238; color:#fff; white-space:nowrap; position:sticky; top:0; }
+  thead th.d { background:#1a3a6b; }
+  thead th.f { background:#b85f1d; }
+  tbody tr:nth-child(even){ background:var(--zebra); }
+  td.dcol { background:var(--dcol); }
+  td.fcol { background:var(--fcol); }
+  .num { text-align:center; font-weight:700; white-space:nowrap; }
+  .gap { color:var(--no); font-weight:700; text-align:center; }
+  .small { color:#666; font-size:11.5px; }
+  tfoot td { background:#eceff1; font-weight:700; }
+  .legend { font-size:12.5px; color:#555; margin-top:8px; }
+  .note { font-size:12.5px; color:#555; margin-top:10px; line-height:1.75; }
+  .bar { height:14px; background:#e0e0e0; position:relative; margin:2px 0; }
+  .bar i { position:absolute; left:0; top:0; bottom:0; background:#1a3a6b; }
+  .bar i.f { background:#b85f1d; }
+</style>
+</head>
+<body>
+<main>
+<h1>zmem · 架构设计完整度 vs 功能完整度</h1>
+<div class="sub">2026-11-25 · 设计分 = 按 V2.1+V3.1 设计定稿完整实现后的预估能力 · 功能分 = 当前已落地（27 项）的实测能力 · 缺口 = 实现债</div>
+
+<h2>表 1 · 七维度对照评分</h2>
+<div class="wrap"><table>
+<thead><tr><th>维度</th><th>权重</th><th class="d">设计完整度<br><span style="font-weight:400">(蓝图)</span></th><th class="f">功能完整度<br><span style="font-weight:400">(现状)</span></th><th>缺口</th><th>缺口主要构成</th></tr></thead>
+<tbody>
+  <tr><td>采集提取精准</td><td class="num">20%</td><td class="num dcol">7.8</td><td class="num fcol">7.2</td><td class="gap">0.6</td><td class="small">C2 assistant（受阻于宿主）· 成本/质量门已落地，余量为 assistant 与提取输入 shaping</td></tr>
+  <tr><td>记忆完善度</td><td class="num">20%</td><td class="num dcol">8.0</td><td class="num fcol">6.7</td><td class="gap">1.3</td><td class="small">event_fts · turn_seq · 保护式 scrub · F4 序号 —— 全是已设计未施工</td></tr>
+  <tr><td>检索质量</td><td class="num">20%</td><td class="num dcol">8.0</td><td class="num fcol">6.5</td><td class="gap">1.5</td><td class="small">§1 授权分片 + §2 四层信号 + §4 failure facet —— V3 核心， golden 复核闭环待做</td></tr>
+  <tr><td>移植性/运维</td><td class="num">10%</td><td class="num dcol">7.8</td><td class="num fcol">7.1</td><td class="gap">0.7</td><td class="small">N11 握手 · N10 adapter · O8 CI · 容量治理</td></tr>
+  <tr><td>安全与治理</td><td class="num">10%</td><td class="num dcol">9.7</td><td class="num fcol">9.6</td><td class="gap">0.1</td><td class="small">基本建成；余量是审计覆盖面微调</td></tr>
+  <tr><td>记忆科学深度</td><td class="num">10%</td><td class="num dcol">4.5</td><td class="num fcol">2.5</td><td class="gap">2.0</td><td class="small">整理层四件套（设计在 V2.1 §4）—— 最大单笔缺口， 也是设计分最低的维度</td></tr>
+  <tr><td>工程质量</td><td class="num">10%</td><td class="num dcol">9.2</td><td class="num fcol">9.1</td><td class="gap">0.1</td><td class="small">CI（O8）补齐即满</td></tr>
+</tbody>
+<tfoot>
+  <tr><td>加权总分</td><td class="num">100%</td><td class="num dcol">7.9</td><td class="num fcol">6.9</td><td class="gap">1.0</td><td class="small">实现债合计 ≈ 1.0 分</td></tr>
+  <tr><td>在六者中的排名</td><td></td><td class="num dcol">第 1</td><td class="num fcol">并列 2/3</td><td></td><td class="small">参考： Zep 7.1 / mem0 7.0 / Letta 6.9</td></tr>
+</tfoot>
+</table></div>
+<p class="legend">设计分为「若按已定稿设计完整实现」的预估分（含 V3.1 全部 Phase），非承诺值；功能分为前三版评分的实测口径。记忆科学的设计分仅 4.5——因为整理层即便做完也只是 Zep/Letta 的轻量版，设计上就不追求深度对齐。</p>
+
+<h2>表 2 · 缺口构成（实现债 1.0 分分布）</h2>
+<div class="wrap"><table>
+<thead><tr><th>债务项</th><th>所属维度</th><th>预估回填分值</th><th>设计状态</th><th>风险</th></tr></thead>
+<tbody>
+  <tr><td>V3 §1+§2（分片召回+四层信号）</td><td>检索</td><td class="num">+0.35</td><td>定稿+验收 gate（golden 复核）</td><td class="small">排序变化需人工裁决， 须在完整预算下做</td></tr>
+  <tr><td>整理层四件套</td><td>记忆科学</td><td class="num">+0.45</td><td>V2.1 §4 定稿（阈值触发/双写隔离/两步走）</td><td class="small">LLM 成本与效果需实测校准</td></tr>
+  <tr><td>event_fts / turn_seq / scrub / F4</td><td>完善/移植</td><td class="num">+0.15</td><td>定稿</td><td class="small">低， 纯工程</td></tr>
+  <tr><td>V3 §3/§4/§5 + N11/N10/O8</td><td>精准/检索/移植/工程</td><td class="num">+0.10</td><td>定稿</td><td class="small">低-中</td></tr>
+  <tr><td>C2 assistant</td><td>采集/完善</td><td class="num">+0.05~0.10</td><td>设计受宿主 API 制约</td><td class="small"><b>不可控</b>——取决于 OpenCode 是否暴露钩子</td></tr>
+</tbody>
+</table></div>
+
+<h2>表 3 · 可视化</h2>
+<div class="wrap"><table>
+<thead><tr><th>维度</th><th>设计（蓝）</th><th>功能（橙）</th></tr></thead>
+<tbody>
+  <tr><td>采集提取精准</td><td><div class="bar"><i style="width:78%"></i></div></td><td><div class="bar"><i class="f" style="width:72%"></i></div></td></tr>
+  <tr><td>记忆完善度</td><td><div class="bar"><i style="width:80%"></i></div></td><td><div class="bar"><i class="f" style="width:67%"></i></div></td></tr>
+  <tr><td>检索质量</td><td><div class="bar"><i style="width:80%"></i></div></td><td><div class="bar"><i class="f" style="width:65%"></i></div></td></tr>
+  <tr><td>移植性/运维</td><td><div class="bar"><i style="width:78%"></i></div></td><td><div class="bar"><i class="f" style="width:71%"></i></div></td></tr>
+  <tr><td>安全与治理</td><td><div class="bar"><i style="width:97%"></i></div></td><td><div class="bar"><i class="f" style="width:96%"></i></div></td></tr>
+  <tr><td>记忆科学深度</td><td><div class="bar"><i style="width:45%"></i></div></td><td><div class="bar"><i class="f" style="width:25%"></i></div></td></tr>
+  <tr><td>工程质量</td><td><div class="bar"><i style="width:92%"></i></div></td><td><div class="bar"><i class="f" style="width:91%"></i></div></td></tr>
+  <tr><td><b>加权总分</b></td><td><div class="bar"><i style="width:79%"></i></div><b>7.9</b></td><td><div class="bar"><i class="f" style="width:69%"></i></div><b>6.9</b></td></tr>
+</tbody></table></div>
+
+<h2>结论</h2>
+<p class="note">
+① <b>设计已是六者第一（7.9），实现是并列 2/3（6.9）——中间 1.0 分就是实现债</b>，不是设计债。zmem 的问题从来不是「想不到」，是「来不及写完」。<br>
+② 债的分布高度集中：检索（1.5）与记忆科学（2.0）两维占掉约 0.7 分加权缺口，且两者设计定稿、验收 gate 齐备——属于「排一段完整预算就能收」的债。<br>
+③ 记忆科学的设计分本身只有 4.5——这是<b>刻意的 ceiling</b>：zmem 的设计选择是「整理层的轻量版」（阈值触发/审计优先/不做 agent 自改），即便全部落地也不追 Zep/Letta 的深度。要接受「总分天花板 ≈8.3」这个定位：它换的是安全与可取证的第一名。<br>
+④ 唯一不可控项是 C2（+0.05~0.10）：设计已预留槽位，但钥匙在宿主手里。其余全部债项，工程量与风险都已在清单上明码标价。
+</p>
+</main>
+</body>
+</html>
