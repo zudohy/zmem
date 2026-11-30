@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inspector — UI 三项待办效果图</title>
+<link rel="stylesheet" href="app.css">
+<style>
+/* 双向编辑 */
+.edit-panel{display:flex;flex-direction:column;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.edit-panel h4{margin:0;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;display:flex;align-items:center;gap:6px}
+.edit-panel h4 .lock-icon{font-size:14px}
+.btn-group{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:6px 14px;border-radius:8px;border:1px solid var(--line-strong);font-size:12px;font-weight:600;cursor:pointer;background:var(--surface);color:var(--text);transition:all .15s}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.danger{border-color:var(--red);color:var(--red)}
+.btn.danger:hover{background:var(--red-soft)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:hover{background:var(--accent-strong)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.edit-mode-banner{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--amber-soft);color:var(--amber);border-radius:8px;font-size:12px;font-weight:600;margin-bottom:8px}
+.edit-mode-banner .dot{width:6px;height:6px;border-radius:50%;background:var(--amber);animation:blink 1.5s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.annotate-row{display:flex;gap:8px;align-items:center;padding:8px 0}
+.annotate-input{flex:1;padding:6px 12px;border:1px solid var(--line-strong);border-radius:6px;font-size:12px;background:var(--surface-soft);color:var(--text)}
+.annotate-input:focus{outline:none;border-color:var(--accent)}
+
+/* 提取/注入可观测 */
+.observ-panel{display:flex;flex-direction:column;gap:0;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden;background:var(--surface)}
+.observ-header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface-soft)}
+.observ-header h4{margin:0;font-size:12px;font-weight:600;color:var(--text-soft)}
+.observ-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-bottom:1px solid var(--line)}
+.observ-card{padding:10px 14px;text-align:center;border-right:1px solid var(--line)}
+.observ-card:last-child{border-right:none}
+.observ-card .v{font-size:18px;font-weight:700}
+.observ-card .v.green{color:var(--green)}
+.observ-card .v.red{color:var(--red)}
+.observ-card .v.amber{color:var(--amber)}
+.observ-card .l{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-top:1px}
+.observ-table{width:100%;border-collapse:collapse;font-size:11px}
+.observ-table th{padding:6px 12px;text-align:left;font-size:9px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--line);background:var(--surface-soft)}
+.observ-table td{padding:5px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.observ-table tr:last-child td{border-bottom:none}
+.status-pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:9px;font-weight:600}
+.status-pill.ok{background:var(--green-soft);color:var(--green)}
+.status-pill.err{background:var(--red-soft);color:var(--red)}
+.status-pill.pending{background:var(--amber-soft);color:var(--amber)}
+.status-pill.dropped{background:var(--surface-soft);color:var(--muted)}
+.mini-bar{display:inline-block;width:60px;height:4px;border-radius:2px;background:var(--surface-soft);vertical-align:middle;margin-right:4px;overflow:hidden}
+.mini-bar .fill{height:100%;border-radius:2px}
+.mini-bar .fill.ok{background:var(--green)}
+.mini-bar .fill.err{background:var(--red)}
+
+/* 综合布局 */
+.combined{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:20px;background:var(--bg);min-height:calc(100vh - 60px);overflow:auto}
+.col{display:flex;flex-direction:column;gap:14px}
+.section-label{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:0 0 0 2px}
+</style>
+</head>
+<body style="margin:0;overflow:auto">
+
+<div class="app-shell">
+<aside class="sidebar">
+  <a class="brand"><span class="brand-mark">记</span><span class="brand-copy"><strong>记忆</strong><small>检查器</small></span></a>
+  <nav class="nav">
+    <button class="nav-item"><span>总览</span></button>
+    <button class="nav-item is-active"><span>记忆</span></button>
+    <button class="nav-item"><span>主题</span></button>
+    <button class="nav-item"><span>过程</span></button>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="daemon-state"><span class="status-dot"></span><span>已连接</span></div>
+    <p>读/写 · operator</p>
+  </div>
+</aside>
+
+<main class="main">
+<header class="topbar">
+  <div class="title-block"><h1>UI 待办三项效果图</h1><p>双向编辑 · 提取/注入可观测 · 多模态</p></div>
+  <div class="top-actions"><span style="font-size:12px;color:var(--muted)">🔴7 提取可观测 + 🔴10 双向编辑</span></div>
+</header>
+
+<div class="combined">
+
+<!-- 左列：双向编辑 -->
+<div class="col">
+<p class="section-label">🔴10 Inspector UI 双向编辑</p>
+
+<!-- 详情抽屉（编辑模式） -->
+<div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden">
+  <div style="padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
+    <span style="font-size:13px;font-weight:600">memory-core 当前数据库 schema version 是 1</span>
+    <span class="edit-mode-banner" style="margin:0"><span class="dot"></span>编辑模式（operator）</span>
+  </div>
+  <div style="display:flex;gap:6px;padding:10px 18px;flex-wrap:wrap">
+    <span class="badge fact">fact</span>
+    <span class="fact-class-badge state">State</span>
+    <span class="badge active">active</span>
+    <span class="trust-badge user">user</span>
+  </div>
+
+  <div class="edit-panel">
+    <h4>生命周期操作</h4>
+    <div class="btn-group">
+      <button class="btn">↩ 恢复为 active</button>
+      <button class="btn">⏰ 标记 expired</button>
+      <button class="btn danger">🗑 软删除</button>
+    </div>
+  </div>
+
+  <div class="edit-panel">
+    <h4>验证操作</h4>
+    <div class="btn-group">
+      <button class="btn primary">✓ 确认仍然准确</button>
+      <button class="btn">⚡ 标记为陈旧</button>
+    </div>
+  </div>
+
+  <div class="edit-panel">
+    <h4>标注 / 备注</h4>
+    <div class="annotate-row">
+      <input class="annotate-input" placeholder="添加标注，例如：此值已过期，实际是 v12" value="此值已过期，实际是 v12">
+      <button class="btn primary">保存</button>
+    </div>
+  </div>
+
+  <div class="edit-panel" style="border-bottom:none">
+    <h4>安全边界</h4>
+    <div style="font-size:11px;color:var(--muted);line-height:1.5;padding:8px;background:var(--surface-soft);border-radius:6px">
+      🔒 编辑模式仅 operator（main）可用。非 operator 身份仍为只读。<br>
+      🔒 所有写操作走代理 → daemon REST API，浏览器不直接写库。<br>
+      🔒 每次操作写 memory_events 审计行。
+    </div>
+  </div>
+</div>
+
+<!-- 多模态预览 -->
+<p class="section-label">🔴6 多模态（图片理解 → 提取）</p>
+<div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden">
+  <div style="padding:12px 16px;border-bottom:1px solid var(--line)">
+    <span style="font-size:12px;font-weight:600;color:var(--text-soft)">📝 提取结果（来源：screenshot.png）</span>
+  </div>
+  <div style="display:flex;gap:10px;padding:12px 16px;align-items:center">
+    <div style="width:60px;height:40px;background:var(--surface-soft);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:20px">📷</div>
+    <div style="flex:1;font-size:11px;color:var(--muted)">
+      <div>提取了 <strong>3 条</strong> 记忆：</div>
+      <div style="margin-top:4px">1. Inspector 总览页显示 284 条记忆</div>
+      <div>2. State 指标卡显示 12 条</div>
+      <div>3. 记忆页有分类过滤 Tab</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- 右列：提取/注入可观测 -->
+<div class="col">
+<p class="section-label">🔴7 提取/注入可观测面板</p>
+
+<!-- 概览指标 -->
+<div class="observ-panel">
+  <div class="observ-header">
+    <h4>📊 提取管线健康</h4>
+    <span style="font-size:11px;color:var(--muted)">最近 24 小时</span>
+  </div>
+  <div class="observ-cards">
+    <div class="observ-card"><div class="v green">18</div><div class="l">提取成功</div></div>
+    <div class="observ-card"><div class="v red">2</div><div class="l">提取失败</div></div>
+    <div class="observ-card"><div class="v amber">1</div><div class="l">队列丢弃</div></div>
+    <div class="observ-card"><div class="v">42</div><div class="l">注入命中</div></div>
+  </div>
+
+  <!-- 提取日志 -->
+  <div style="max-height:200px;overflow-y:auto">
+    <table class="observ-table">
+      <thead>
+        <tr><th>时间</th><th>事件</th><th>状态</th><th>来源</th></tr>
+      </thead>
+      <tbody>
+        <tr><td style="color:var(--muted)">3 分钟前</td><td>LLM 提取 fact_class=state</td><td><span class="status-pill ok">成功</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_a3f8…</td></tr>
+        <tr><td style="color:var(--muted)">5 分钟前</td><td>LLM 提取 fact_class=evergreen</td><td><span class="status-pill ok">成功</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_b7c2…</td></tr>
+        <tr><td style="color:var(--muted)">8 分钟前</td><td>extract 超时（45s）</td><td><span class="status-pill err">失败</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_c1d4…</td></tr>
+        <tr><td style="color:var(--muted)">12 分钟前</td><td>队列已满，丢弃</td><td><span class="status-pill dropped">丢弃</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_e5f6…</td></tr>
+        <tr><td style="color:var(--muted)">15 分钟前</td><td>LLM 提取 2 atoms</td><td><span class="status-pill ok">成功</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_d9g1…</td></tr>
+        <tr><td style="color:var(--muted)">18 分钟前</td><td>质量门拒绝（mojibake）</td><td><span class="status-pill err">拒绝</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_h2i3…</td></tr>
+        <tr><td style="color:var(--muted)">22 分钟前</td><td>LLM 提取 3 atoms</td><td><span class="status-pill ok">成功</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">evt_j4k5…</td></tr>
+        <tr><td style="color:var(--muted)">25 分钟前</td><td>classify 批分类 50 条</td><td><span class="status-pill ok">成功</span></td><td style="font-family:monospace;font-size:10px;color:var(--muted)">batch</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 注入命中面板 -->
+<div class="observ-panel">
+  <div class="observ-header">
+    <h4>🎯 注入命中统计</h4>
+    <span style="font-size:11px;color:var(--muted)">最近 7 天</span>
+  </div>
+  <div class="observ-cards">
+    <div class="observ-card"><div class="v">42</div><div class="l">总命中</div></div>
+    <div class="observ-card"><div class="v green">38</div><div class="l">注入成功</div></div>
+    <div class="observ-card"><div class="v amber">3</div><div class="l">预算丢弃</div></div>
+    <div class="observ-card"><div class="v">1</div><div class="l">空结果</div></div>
+  </div>
+  <table class="observ-table">
+    <thead>
+      <tr><th>Session</th><th>查询</th><th>命中/注入</th><th>成功率</th></tr>
+    </thead>
+    <tbody>
+      <tr><td style="font-family:monospace;font-size:10px;color:var(--muted)">ses_a3f8</td><td style="font-size:10px">zmem 部署</td><td style="font-size:11px">5 / 5</td><td><span class="mini-bar"><span class="fill ok" style="width:100%"></span></span>100%</td></tr>
+      <tr><td style="font-family:monospace;font-size:10px;color:var(--muted)">ses_b7c2</td><td style="font-size:10px">V5.1 架构</td><td style="font-size:11px">3 / 5</td><td><span class="mini-bar"><span class="fill ok" style="width:60%"></span></span>60%</td></tr>
+      <tr><td style="font-family:monospace;font-size:10px;color:var(--muted)">ses_c1d4</td><td style="font-size:10px">陈旧度验证</td><td style="font-size:11px">2 / 3</td><td><span class="mini-bar"><span class="fill err" style="width:67%"></span></span>67%</td></tr>
+      <tr><td style="font-family:monospace;font-size:10px;color:var(--muted)">ses_d9g1</td><td style="font-size:10px">ui 优化</td><td style="font-size:11px">0 / 2</td><td><span class="mini-bar"><span class="fill" style="width:0%"></span></span>0%</td></tr>
+    </tbody>
+  </table>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body>
+</html>
