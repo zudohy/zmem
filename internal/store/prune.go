@@ -45,6 +45,11 @@ type PruneOptions struct {
 	PurgeAfterDays int
 	Actor          string
 	Now            time.Time
+	// StaleState soft-expires active state atoms whose last verification is
+	// older than StaleRetention (V5.1 S6 retention line). Evergreen atoms are
+	// never touched by this rule.
+	StaleState     bool
+	StaleRetention time.Duration
 }
 
 // PruneReport is the observable result of one Prune call. DBBytesBefore and
@@ -123,6 +128,16 @@ func (s *Store) Prune(ctx context.Context, opts PruneOptions) (PruneReport, erro
 		}
 		if err := expireAtomsTx(ctx, tx, expireIDs, opts.Actor, &report); err != nil {
 			return err
+		}
+
+		if opts.StaleState && opts.StaleRetention > 0 {
+			staleIDs, err := staleStateAtomIDsTx(ctx, tx, opts.NamespaceID, now, opts.StaleRetention)
+			if err != nil {
+				return err
+			}
+			if err := expireAtomsTx(ctx, tx, staleIDs, opts.Actor, &report); err != nil {
+				return err
+			}
 		}
 
 		if opts.MaxAtoms > 0 {
@@ -214,6 +229,41 @@ func expireAtomsTx(ctx context.Context, tx *sql.Tx, ids []string, actor string, 
 		report.ExpiredAtomIDs = append(report.ExpiredAtomIDs, id)
 	}
 	return nil
+}
+
+// staleStateAtomIDsTx selects active state atoms whose last verification
+// anchor (verified_at, else valid_from, else recorded_at) is older than
+// retention. Evergreen atoms never match.
+func staleStateAtomIDsTx(ctx context.Context, tx *sql.Tx, namespaceID string, now time.Time, retention time.Duration) ([]string, error) {
+	return queryIDs(ctx, tx,
+		`SELECT id
+		   FROM memory_atoms
+		  WHERE namespace_id = ? AND status = 'active' AND fact_class = 'state'
+		    AND (? - COALESCE(verified_at, valid_from, recorded_at)) > ?
+		  ORDER BY recorded_at ASC, id ASC`,
+		namespaceID, now.UnixMicro(), retention.Microseconds())
+}
+
+// CountContradictionLinks returns the number of distinct contradiction links
+// between active atoms. The V5.1 cross-trust gate is its only producer, so
+// the count is the doctor-visible size of the coexisting-conflict set.
+func (s *Store) CountContradictionLinks(ctx context.Context) (int64, error) {
+	if s == nil || s.db == nil {
+		return 0, fmt.Errorf("store: store is not open")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var count int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT count(*)
+		   FROM atom_links l
+		  WHERE l.type = ?`,
+		string(domain.LinkContradicts)).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("store: count contradiction links: %w", err)
+	}
+	return count, nil
 }
 
 // countActiveAtomsTx returns the active atom count in one namespace.

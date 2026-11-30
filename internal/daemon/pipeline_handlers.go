@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"zmem/internal/domain"
 	"zmem/internal/llm"
@@ -78,9 +79,10 @@ type reextractResponse struct {
 // pruneRequest is the optional POST /v1/prune body. Missing or zero values
 // disable that rule; terminal job cleanup still defaults to its documented age.
 type pruneRequest struct {
-	Days       int `json:"days"`
-	MaxAtoms   int `json:"max_atoms"`
-	PurgeAfter int `json:"purge_after"`
+	Days       int  `json:"days"`
+	MaxAtoms   int  `json:"max_atoms"`
+	PurgeAfter int  `json:"purge_after"`
+	Stale      bool `json:"stale"`
 }
 
 // pruneResponse reports one retention pass. DBBytesBefore/After cover the
@@ -192,6 +194,54 @@ func (s *Server) handleAtomCreate(w http.ResponseWriter, r *http.Request, agent 
 		Created:       created,
 		Atoms:         summaries,
 		Rejected:      rejected,
+	})
+}
+
+// confirmRequest is the POST /v1/confirm body (V5.1 S4 user verification
+// entry).
+type confirmRequest struct {
+	AtomID string `json:"atom_id"`
+	Actor  string `json:"actor"`
+}
+
+// handleConfirm records a user verification for one atom: verified_at is
+// refreshed through the same sanctioned write the probe channel uses. A
+// missing atom reports 404; the actor is always the authenticated agent.
+func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
+	var req confirmRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if rejectSpoof(w, r, agent.ID, req.Actor) {
+		return
+	}
+	atomID := strings.TrimSpace(req.AtomID)
+	if atomID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "atom_id is required")
+		return
+	}
+	verifiedAt := s.now().UTC()
+	if err := s.store.RecordVerification(r.Context(), atomID, agent.ID, verifiedAt); err != nil {
+		if errors.Is(err, store.ErrAtomNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "atom not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	atom, err := s.store.GetAtom(r.Context(), atomID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		AtomID       string `json:"atom_id"`
+		VerifiedAt   string `json:"verified_at"`
+		Corroborated string `json:"corroborated_by,omitempty"`
+	}{
+		AtomID:       atomID,
+		VerifiedAt:   verifiedAt.Format(time.RFC3339Nano),
+		Corroborated: atom.Claim.Qualifiers["corroborated_by"],
 	})
 }
 
@@ -326,6 +376,8 @@ func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request, agent authe
 			Days:           req.Days,
 			MaxAtoms:       req.MaxAtoms,
 			PurgeAfterDays: req.PurgeAfter,
+			StaleState:     req.Stale,
+			StaleRetention: s.stateSettings.retention,
 			Actor:          agent.ID,
 			Now:            s.currentTime(),
 		})

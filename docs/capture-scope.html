@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zmem 采集范围全景 · 已有 / 未有 / 不可有</title>
+<style>
+  :root { --ok:#2e7d32; --no:#b71c1c; --mid:#9a6b00; --line:#d0d0d0; --zebra:#f6f8fa; }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; margin:0; color:#1e1e1e; }
+  main { max-width:1500px; margin:0 auto; padding:26px 20px 60px; }
+  h1 { font-size:23px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:20px; }
+  h2 { font-size:16px; margin:28px 0 8px; border-left:4px solid #b85f1d; padding-left:8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th,td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+  thead th { background:#263238; color:#fff; white-space:nowrap; position:sticky; top:0; }
+  tbody tr:nth-child(even){ background:var(--zebra); }
+  .yes { color:var(--ok); font-weight:700; white-space:nowrap; }
+  .no { color:var(--no); font-weight:700; white-space:nowrap; }
+  .part { color:var(--mid); font-weight:700; white-space:nowrap; }
+  .blocked { color:var(--no); font-weight:700; white-space:nowrap; }
+  .note { font-size:12.5px; color:#555; margin-top:10px; line-height:1.75; }
+  .legend { font-size:12.5px; color:#555; margin-top:8px; }
+  .tag { display:inline-block; font-size:11px; padding:0 5px; border-radius:3px; margin-left:3px; white-space:nowrap; }
+  .v21 { background:#e3f2fd; color:#1565c0; }
+  .v33 { background:#e8f5e9; color:#2e7d32; }
+  .v2 { background:#fff3e0; color:#e65100; }
+</style>
+</head>
+<body>
+<main>
+<h1>zmem 采集范围全景：已有 / 未有 / 不可有</h1>
+<div class="sub">截至 V3.3（schema v9）· <span class="v21">▲V2.1</span> = V2.1 落地 · <span class="v33">▲V3.3</span> = V3.3 落地 · <span class="v2">▲V2</span> = 设计定稿待实施</div>
+
+<h2>表 1 · 采集矩阵（信号维度 × 落地状态）</h2>
+<div class="wrap"><table>
+<thead><tr><th>采集信号</th><th>状态</th><th>触发钩子</th><th>存储位置</th><th>详细内容</th></tr></thead>
+<tbody>
+  <!-- 用户输入 -->
+  <tr><td><b>用户 prompt 全文</b></td><td class="yes">✅</td><td>session.prompt / chat.message</td><td>source_events(type=message, trust=user)</td><td>脱敏 + 截断（>maxRunes 首尾保）后全文存储 <span class="tag v33">▲V3.3 F3</span>；LLM 从中提取 fact/preference/decision/task/note</td></tr>
+  <tr><td><b>工具调用记录</b></td><td class="yes">✅</td><td>tool.execute.after</td><td>source_events(type=tool, trust=tool)</td><td>工具名 + 参数摘要（≤512 runes）+ 状态 + 时长 + call_id <span class="tag v21">▲V2.1</span></td></tr>
+  <tr><td><b>工具结果正文</b></td><td class="yes">✅</td><td>tool.execute.after</td><td>source_events.body 五列</td><td>成功 ≤8KB / 失败 ≤32KB；redact→truncate→sha256；首尾截断保根因 <span class="tag v21">▲V2.1</span></td></tr>
+  <tr><td><b>工具错误</b></td><td class="yes">✅</td><td>tool.execute.after(status=error) + /v1/tool-errors</td><td>failure note atom (kind=note, predicate=tool_error, trust=tool) + failure_fts 影子索引</td><td>聚合到 slot（namespace+tool+normalized_error）；occurrence_count 递增 <span class="tag v33">▲V3.3 §4</span></td></tr>
+  <tr><td><b>工具开始（before）</b></td><td class="yes">✅</td><td>tool.execute.before</td><td>（内存 → jobs 队列）</td><td>noteToolStart 记录 call 开始，供配对/时长计算 <span class="tag v21">▲V2.1</span></td></tr>
+  <tr><td><b>权限决策</b></td><td class="part">V1 only</td><td>permission.ask</td><td>core.recordDecision</td><td>sessionID + permission type + decision status；V2 宿主无此钩子</td></tr>
+  <tr><td><b>命令执行</b></td><td class="part">V1 only</td><td>command.execute.before</td><td>core.recordDecision</td><td>sessionID + command + arguments；V2 宿主无此钩子</td></tr>
+  <tr><td><b>运行轨迹</b></td><td class="yes">✅</td><td>消息/工具事件触发</td><td>runs + run_steps</td><td>每个 prompt 开一个 run（goal=首 160 字）；每次工具调用一个 step（seq/tool/status/attempt/duration/summary/event_id）<span class="tag v21">▲V2.1</span></td></tr>
+
+  <!-- 提取产物 -->
+  <tr><td><b>事实（fact）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>memory_atoms(kind=fact)</td><td>claim(主语-谓语-宾语) + evidence.span 指向原文 + confidence + importance</td></tr>
+  <tr><td><b>偏好（preference）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>memory_atoms(kind=preference)</td><td>同上 + 默认 TTL 180 天 + 命中续期（≤3 次）<span class="tag v21">▲V2.1 L1</span></td></tr>
+  <tr><td><b>决策（decision）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>memory_atoms(kind=decision)</td><td>同上 + 永久 TTL</td></tr>
+  <tr><td><b>任务（task）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>memory_atoms(kind=task)</td><td>同上 + 默认 TTL 30 天</td></tr>
+  <tr><td><b>事件（event）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>memory_atoms(kind=event)</td><td>同上</td></tr>
+  <tr><td><b>实体（entity）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>entities 表</td><td>name/canonical_name/type(person/project/concept/tool/place/org)/aliases/summary</td></tr>
+  <tr><td><b>关系（edge）</b></td><td class="yes">✅</td><td>LLM 从 prompt 提取</td><td>edges 表</td><td>source→target + predicate(USES/PART_OF/DEPENDS_ON/RELATED_TO/CAUSES/CONTRADICTS) + fact + valid_from/to + confidence</td></tr>
+  <tr><td><b>更新/删除决策</b></td><td class="yes">✅</td><td>LLM Decide + 候选召回</td><td>supersede + atom_links + valid_to</td><td>update→新版本 supersede 旧版；delete→valid_to 关闭旧版检索 <span class="tag v21">▲V2.1 C5/R3</span></td></tr>
+
+  <!-- 上下文注入 -->
+  <tr><td><b>记忆上下文注入</b></td><td class="yes">✅</td><td>session.context / messages.transform</td><td>注入到 system（不存对话历史）</td><td>## Memory Context 标记 + provenance [日期·trust] + [stale?] + single-slot 折叠 + 120ms 预算 <span class="tag v21">▲V2.1</span><span class="tag v33">▲V3.3 A2</span></td></tr>
+  <tr><td><b>Core Blocks 置顶</b></td><td class="yes">✅</td><td>importance ≥0.9</td><td>注入时置顶 + 跳衰减</td><td>整理层/operator 专属写入权（提取 clamp ≤0.89）<span class="tag v33">▲V3.3 F1</span></td></tr>
+  <tr><td><b>压缩上下文</b></td><td class="yes">✅</td><td>session.compacting</td><td>注入到 compaction context</td><td>compactContext(sessionID)</td></tr>
+  <tr><td><b>失败记忆 lane</b></td><td class="yes">✅</td><td>context 注入</td><td>注入时附带 2 条最近失败 note（trust=tool fence 渲染）</td><td>不进主检索，仅显式 scope=failures 可查</td></tr>
+
+  <!-- 垂直面 -->
+  <tr><td><b>失败面检索</b></td><td class="yes">✅</td><td>scope=failures</td><td>failure_fts 影子索引</td><td>CLI search --failures + API scope=failures + trust=tool 渲染契约 <span class="tag v33">▲V3.3 §4</span></td></tr>
+
+  <!-- 纠错 -->
+  <tr><td><b>死信重放</b></td><td class="yes">✅</td><td>reextract --failed</td><td>jobs 表 → ResetJob → 重新入队</td><td>失败提取任务重置 attempts 后重放 <span class="tag v33">▲V3.3 F2</span></td></tr>
+  <tr><td><b>单事件对账</b></td><td class="yes">✅</td><td>reextract --source</td><td>diff（默认）/ apply（--apply）</td><td>重跑提取并比对已有 vs 将有 <span class="tag v33">▲V3.3 F2/C6</span></td></tr>
+
+  <!-- 不可有（安全红线） -->
+  <tr><td><b>Assistant 回复</b></td><td class="blocked">⊘ 宿主API</td><td>无可用钩子</td><td>—</td><td>C2 受阻；§5 adapter 预留 assistantStream 槽位，宿主暴露即点亮 <span class="tag v33">▲V3.3 §5</span></td></tr>
+  <tr><td><b>正文进 FTS/context</b></td><td class="blocked">⊘ 设计红线</td><td>—</td><td>—</td><td>防提示注入：正文仅存 source_events.body，永不进索引或注入</td></tr>
+  <tr><td><b>未脱敏秘密</b></td><td class="blocked">⊘ 设计红线</td><td>—</td><td>—</td><td>redact 在持久化之前执行（PEM/sk-/AKIA/ghp_/bearer/api_key 模式）；围栏内代码示例的假密钥不被误伤 <span class="tag v21">▲V2.1</span><span class="tag v33">▲V3.3 N2</span></td></tr>
+  <tr><td><b>乱码/错误模板</b></td><td class="blocked">⊘ 质量门</td><td>—</td><td>—</td><td>提取入口拒绝 mojibake >2% 与 ParserError 等模板；原始事件仍入库 <span class="tag v33">▲V3.3 C3</span></td></tr>
+  <tr><td><b>超短 prompt 提取</b></td><td class="blocked">⊘ 成本门</td><td>—</td><td>—</td><td>&lt;30 runes 不触发 LLM 调用；原始事件仍入库 <span class="tag v33">▲V3.3 N1</span></td></tr>
+  <tr><td><b>低置信提取</b></td><td class="blocked">⊘ 质量门</td><td>—</td><td>—</td><td>confidence &lt;0.4 拒入库 <span class="tag v33">▲V3.3 A2</span></td></tr>
+</tbody>
+</table></div>
+
+<h2>表 2 · 宿主事件钩子覆盖（OpenCode 2.2.1 V2 API）</h2>
+<div class="wrap"><table>
+<thead><tr><th>钩子</th><th>V1</th><th>V2</th><th>用途</th></tr></thead>
+<tbody>
+  <tr><td>session.prompt / chat.message</td><td class="yes">✅</td><td class="yes">✅</td><td>用户 prompt 捕获</td></tr>
+  <tr><td>session.context / messages.transform</td><td class="yes">✅</td><td class="yes">✅</td><td>记忆上下文注入</td></tr>
+  <tr><td>session.compacting / session.compacting</td><td class="yes">✅</td><td class="yes">✅</td><td>压缩时记忆上下文</td></tr>
+  <tr><td>tool.execute.before</td><td class="yes">✅</td><td class="yes">✅</td><td>工具开始（配对+时长）</td></tr>
+  <tr><td>tool.execute.after</td><td class="yes">✅</td><td class="yes">✅</td><td>工具结束（成功/失败/正文）</td></tr>
+  <tr><td>permission.ask</td><td class="yes">✅</td><td class="no">✗</td><td>权限决策记录</td></tr>
+  <tr><td>command.execute.before</td><td class="yes">✅</td><td class="no">✗</td><td>命令执行记录</td></tr>
+  <tr><td>assistant 回复</td><td class="no">✗</td><td class="no">✗</td><td>宿主未暴露（C2 受阻，槽位已备）</td></tr>
+</tbody>
+</table></div>
+
+<h2>表 3 · 未采集但已设计的（待实施）</h2>
+<div class="wrap"><table>
+<thead><tr><th>信号</th><th>设计状态</th><th>归属</th><th>说明</th></tr></thead>
+<tbody>
+  <tr><td>event_fts（原始事件全文检索）</td><td class="part">V2.1 定稿</td><td>原始层可检索</td><td>source_events 加只读 FTS 投影（不进注入），原始层从「可取」变「可搜」</td></tr>
+  <tr><td>turn_seq（对话重建）</td><td class="part">V2.1 定稿</td><td>对话完善</td><td>message 事件加 turn 序号，可按序回放对话</td></tr>
+  <tr><td>整理层四件套</td><td class="part">V2.1 §4 定稿</td><td>记忆科学</td><td>Sleep-time Worker（空闲整理）/ Profile（用户画像）/ Procedural Seed（成功做法规则化）— 余量约 +0.5 分</td></tr>
+  <tr><td>N8（search --kind/--since/--trust/--source）</td><td class="part">V2.1 定稿</td><td>检索方便</td><td>CLI 过滤器</td></tr>
+  <tr><td>R1（语义 lane）</td><td class="part">设计裁决：默认关</td><td>检索</td><td>纯 Go 无本地 embedding 可行方案，外部端点可选接入</td></tr>
+</tbody>
+</table></div>
+
+<h2>结论</h2>
+<p class="note">
+① <b>采集范围当前状态</b>：用户 prompt 全文 ✓ + 工具调用+结果正文 ✓ + 工具错误（聚合+可检索） ✓ + 权限/命令决策（V1 only） ✓ + 运行轨迹 ✓ + LLM 提取（六类 atom + 实体 + 关系 + 更新/删除决策） ✓ + 记忆上下文注入 ✓ + 失败面检索 ✓ + 纠错通道 ✓。<br>
+② <b>六条安全红线</b>截住不采集的：assistant（宿主 API 缺）、正文进索引/注入、未脱敏秘密、乱码/模板、超短 prompt、低置信——前五条是截住不可信或不该进的，最后一条是省钱的。<br>
+③ <b>待实施五项</b>（全部有设计定稿）：event_fts、turn_seq、整理层四件套、N8 过滤器、R1 语义 lane——合计约 +0.6~0.7 分的实现债。<br>
+④ <b>过程记忆生态位</b>（六者无对手）的核心面——工具结果正文、失败面、运行轨迹——全部在采集范围内且已可检索。
+</p>
+</main>
+</body>
+</html>

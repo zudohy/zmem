@@ -75,6 +75,8 @@ type Atom struct {
 	ValidTo      *time.Time
 	RecordedAt   time.Time
 	ExpiresAt    *time.Time
+	FactClass    FactClass
+	VerifiedAt   *time.Time
 	SupersedesID string
 	SupersededBy string
 	LastAccessed *time.Time

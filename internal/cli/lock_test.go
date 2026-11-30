@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -266,7 +267,62 @@ func (c *daemonChild) cleanup() {
 	}
 }
 
+// stubLLMEnv points spawned daemons at a local LLM stub so the write path is
+// exercised hermetically. The OpenCode config fallback (always-on by default)
+// otherwise wires every spawned daemon to the real gateway, and a stalled
+// gateway blocks the single writer queue inside llm.Decide until the test
+// client times out. Child processes inherit the env vars set here.
+func stubLLMEnv(t *testing.T) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		content := ""
+		for _, message := range request.Messages {
+			if idx := strings.LastIndex(message.Content, "SOURCE:\n"); idx >= 0 {
+				content = strings.TrimRight(message.Content[idx+len("SOURCE:\n"):], "\r\n")
+			}
+		}
+		extraction := map[string]any{
+			"entities": []any{},
+			"edges":    []any{},
+			"atoms": []any{map[string]any{
+				"text":        content,
+				"kind":        "note",
+				"subject":     "user",
+				"predicate":   "records",
+				"object":      content,
+				"source_span": content,
+				"confidence":  0.8,
+				"importance":  0.6,
+			}},
+		}
+		payload, _ := json.Marshal(extraction)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"message": map[string]string{"role": "assistant", "content": string(payload)},
+			}},
+		})
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("MEMORY_LLM_BASE_URL", server.URL)
+	t.Setenv("MEMORY_LLM_API_KEY", "stub-key")
+	t.Setenv("MEMORY_LLM_MODEL", "stub-model")
+	t.Setenv("MEMORY_LLM_ALWAYS", "true")
+	t.Setenv("MEMORY_LLM_TIMEOUT_SECONDS", "10")
+}
+
 func testFiveParallelDaemons(t *testing.T) {
+	stubLLMEnv(t)
 	home := seedDaemonHome(t)
 	runtimePath := filepath.Join(home, runtimeFileName)
 	agents := map[string]string{

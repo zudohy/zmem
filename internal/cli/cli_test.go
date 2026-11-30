@@ -532,6 +532,19 @@ func TestPruneFlags(t *testing.T) {
 	if initRun := runCLI("--home", home, "init"); initRun.code != 0 {
 		t.Fatalf("init exit = %d, stderr = %s", initRun.code, initRun.stderr)
 	}
+	// init advertises the default addr; a developer machine may already have a
+	// live daemon answering /health there, which routes this direct-mode test
+	// into an authenticated HTTP call whose fresh token that daemon rejects.
+	// Point the home at an unbound port so prune stays in direct mode.
+	runtimePath := filepath.Join(home, runtimeFileName)
+	runtimeCfg, err := daemon.LoadRuntimeConfig(runtimePath)
+	if err != nil {
+		t.Fatalf("load runtime: %v", err)
+	}
+	runtimeCfg.Addr = "127.0.0.1:1"
+	if err := daemon.WriteRuntimeConfig(runtimePath, runtimeCfg); err != nil {
+		t.Fatalf("rewrite runtime addr: %v", err)
+	}
 	dbPath := filepath.Join(home, databaseName)
 	now := time.Now().UTC()
 

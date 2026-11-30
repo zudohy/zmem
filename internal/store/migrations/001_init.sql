@@ -153,7 +153,7 @@ CREATE TABLE memory_events (
     seq          INTEGER PRIMARY KEY AUTOINCREMENT,
     atom_id      TEXT NOT NULL REFERENCES memory_atoms(id) ON DELETE CASCADE,
     namespace_id TEXT NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
-    type         TEXT NOT NULL CHECK (type IN ('created', 'updated', 'superseded', 'deleted', 'expired', 'accessed', 'restored')),
+    type         TEXT NOT NULL CHECK (type IN ('created', 'updated', 'superseded', 'deleted', 'expired', 'accessed', 'restored', 'verified')),
     actor_agent  TEXT REFERENCES agents(id) ON DELETE SET NULL,
     data         TEXT NOT NULL DEFAULT '{}',
     recorded_at  INTEGER NOT NULL
@@ -201,7 +201,7 @@ CREATE INDEX idx_shares_granted_to ON shares(granted_to_agent);
 CREATE TABLE jobs (
     id              TEXT PRIMARY KEY,
     namespace_id    TEXT NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
-    kind            TEXT NOT NULL CHECK (kind IN ('extract', 'dedupe', 'consolidate', 'expire', 'reextract', 'backfill')),
+    kind            TEXT NOT NULL CHECK (kind IN ('extract', 'dedupe', 'consolidate', 'expire', 'reextract', 'backfill', 'probe')),
     status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'failed', 'canceled')),
     idempotency_key TEXT,
     payload         TEXT NOT NULL DEFAULT '{}',

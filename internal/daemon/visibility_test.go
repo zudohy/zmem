@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,11 +59,69 @@ type visibilityRevokeEnvelope struct {
 	ID      string `json:"id"`
 }
 
+// stubLLMEnv points the daemon LLM extractor at a local stub so write-path
+// tests exercise extraction hermetically. Without it the OpenCode config
+// fallback (always-on by default) silently wires the server under test to the
+// real gateway, making the suite network-dependent: when the gateway stalls,
+// the single writer queue blocks inside llm.Decide and every POST /v1/atoms
+// times out. The stub answers /chat/completions with exactly one note atom
+// whose text and evidence span cover the full SOURCE content of the request
+// prompt, so the committed atom's text and visibility stay testable.
+func stubLLMEnv(t *testing.T) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		content := ""
+		for _, message := range request.Messages {
+			if idx := strings.LastIndex(message.Content, "SOURCE:\n"); idx >= 0 {
+				content = strings.TrimRight(message.Content[idx+len("SOURCE:\n"):], "\r\n")
+			}
+		}
+		extraction := map[string]any{
+			"entities": []any{},
+			"edges":    []any{},
+			"atoms": []any{map[string]any{
+				"text":        content,
+				"kind":        "note",
+				"subject":     "user",
+				"predicate":   "records",
+				"object":      content,
+				"source_span": content,
+				"confidence":  0.8,
+				"importance":  0.6,
+			}},
+		}
+		payload, _ := json.Marshal(extraction)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"message": map[string]string{"role": "assistant", "content": string(payload)},
+			}},
+		})
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("MEMORY_LLM_BASE_URL", server.URL)
+	t.Setenv("MEMORY_LLM_API_KEY", "stub-key")
+	t.Setenv("MEMORY_LLM_MODEL", "stub-model")
+	t.Setenv("MEMORY_LLM_ALWAYS", "true")
+	t.Setenv("MEMORY_LLM_TIMEOUT_SECONDS", "10")
+}
+
 // TestAtomVisibilityCreate proves the public write path honors the requested
 // visibility: a private atom is invisible to same-namespace peers until a read
 // share is granted, revocation takes it away again, the default stays
 // namespace-visible, and an unknown value fails without creating an atom.
 func TestAtomVisibilityCreate(t *testing.T) {
+	stubLLMEnv(t)
 	now := time.Now().UTC()
 	ctx := context.Background()
 	st := openRESTStore(t)

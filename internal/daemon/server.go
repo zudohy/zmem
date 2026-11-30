@@ -139,6 +139,7 @@ func (s *Server) httpServer() *http.Server {
 // the store pointer cannot be swapped underneath it; import authenticates under
 // the read lock, releases it, then takes the write lock to replace the store.
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	s.lastRequestUnix.Store(time.Now().UTC().Unix())
 	if r.Method == http.MethodGet && r.URL.Path == "/health" {
 		s.handleHealth(w, r)
 		return
@@ -214,12 +215,31 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, agent authenticat
 			return
 		}
 		s.handleReextract(w, r, agent)
+	case len(r.URL.Path) > len("/v1/trace/") && r.URL.Path[:len("/v1/trace/")] == "/v1/trace/":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		id := r.URL.Path[len("/v1/trace/"):]
+		s.handleTrace(w, r, agent, id)
 	case r.URL.Path == "/v1/prune":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)
 			return
 		}
 		s.handlePrune(w, r, agent)
+	case r.URL.Path == "/v1/classify":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleClassify(w, r, agent)
+	case r.URL.Path == "/v1/confirm":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.handleConfirm(w, r, agent)
 	case len(r.URL.Path) > len("/v1/atoms/") && r.URL.Path[:len("/v1/atoms/")] == "/v1/atoms/":
 		switch r.Method {
 		case http.MethodGet:

@@ -27,7 +27,7 @@ const (
 	// provenance instead of silently blending old and new facts.
 	staleAfterDays = 90
 	// confidenceFenceThreshold is the confidence below which an explicitly
-	// scored atom renders as untrusted (V3.3 §2). Zero confidence is "unset"
+	// scored atom renders as untrusted (V3.3 搂2). Zero confidence is "unset"
 	// and stays trusted: legacy rows and fixtures carry no signal to fence.
 	confidenceFenceThreshold = 0.6
 )
@@ -54,6 +54,16 @@ type ContextBuilder struct {
 	// which two atoms are treated as duplicates. Values outside (0, 1] fall
 	// back to 0.85.
 	NearDuplicateThreshold float64
+	// StateHorizon is the expected lifespan of a state atom used by the
+	// query-time staleness score. Values <= 0 fall back to 336h.
+	StateHorizon time.Duration
+	// StaleInjectLimit is the staleness multiple beyond which a state atom
+	// leaves the injected context while remaining searchable. Values <= 0
+	// fall back to 2.
+	StaleInjectLimit float64
+	// Now pins the build clock. Zero uses time.Now, so production behavior
+	// stays wall-clock driven while tests stay deterministic.
+	Now time.Time
 }
 
 // ContextBlock is one assembled memory block plus the accounting needed to
@@ -89,6 +99,68 @@ func (b *ContextBuilder) Build(hits []FusedHit) ContextBlock {
 	return b.BuildAtoms(atoms)
 }
 
+// StateStaleness scores how far a state atom has drifted past its last
+// verification: (now - anchor) / horizon, where the anchor is verified_at,
+// falling back to valid_from, then recorded_at. Evergreen atoms are always
+// fresh (0). Like decay, it is a query-time score: nothing is written back.
+func StateStaleness(atom domain.Atom, now time.Time, horizon time.Duration) float64 {
+	if !atom.FactClass.IsState() || horizon <= 0 {
+		return 0
+	}
+	anchor := atom.RecordedAt
+	switch {
+	case atom.VerifiedAt != nil:
+		anchor = *atom.VerifiedAt
+	case atom.ValidFrom != nil:
+		anchor = *atom.ValidFrom
+	}
+	if anchor.IsZero() || now.Before(anchor) {
+		return 0
+	}
+	return now.Sub(anchor).Hours() / horizon.Hours()
+}
+
+// buildNow resolves the deterministic test clock.
+func (b *ContextBuilder) buildNow() time.Time {
+	if b != nil && !b.Now.IsZero() {
+		return b.Now
+	}
+	return time.Now().UTC()
+}
+
+func (b *ContextBuilder) stateHorizonValue() time.Duration {
+	if b != nil && b.StateHorizon > 0 {
+		return b.StateHorizon
+	}
+	return 336 * time.Hour
+}
+
+func (b *ContextBuilder) staleInjectLimitValue() float64 {
+	if b != nil && b.StaleInjectLimit > 0 {
+		return b.StaleInjectLimit
+	}
+	return 2
+}
+
+// filterStaleStateAtoms drops state atoms whose staleness exceeded the
+// injection limit. Search results never take this path, so an over-age state
+// claim stays retrievable even after it leaves the injected context.
+func filterStaleStateAtoms(atoms []domain.Atom, now time.Time, horizon time.Duration, limit float64) ([]domain.Atom, []string) {
+	kept := make([]domain.Atom, 0, len(atoms))
+	dropped := make([]string, 0)
+	for _, atom := range atoms {
+		if StateStaleness(atom, now, horizon) > limit {
+			dropped = append(dropped, atom.ID)
+			continue
+		}
+		kept = append(kept, atom)
+	}
+	if len(dropped) == 0 {
+		return atoms, nil
+	}
+	return kept, dropped
+}
+
 // BuildAtoms assembles atoms in input order, which callers use as rank order.
 // It returns only the marker for empty input. Group and atom order is stable:
 // maps are used only for lookups, never for output iteration.
@@ -107,9 +179,18 @@ func (b *ContextBuilder) BuildAtoms(atoms []domain.Atom) ContextBlock {
 	kept, slotDropped := collapseSingleSlotAtoms(atoms)
 	block.DroppedAtomIDs = append(block.DroppedAtomIDs, slotDropped...)
 
+	now := b.buildNow()
+	horizon := b.stateHorizonValue()
+	kept, staleDropped := filterStaleStateAtoms(kept, now, horizon, b.staleInjectLimitValue())
+	block.DroppedAtomIDs = append(block.DroppedAtomIDs, staleDropped...)
+	if len(kept) == 0 {
+		return block
+	}
+
 	kept, duplicates := dedupeContextAtoms(kept, threshold)
 	block.DroppedAtomIDs = append(block.DroppedAtomIDs, duplicates...)
 
+	prov := provenanceContext{now: now, horizon: horizon, limit: b.staleInjectLimitValue()}
 	groups := groupContextAtoms(kept)
 
 	chunks := make([]string, 0, len(groups))
@@ -119,7 +200,7 @@ func (b *ContextBuilder) BuildAtoms(atoms []domain.Atom) ContextBlock {
 			block.DroppedAtomIDs = append(block.DroppedAtomIDs, group.atomIDs()...)
 			continue
 		}
-		chunk := renderContextGroup(group)
+		chunk := renderContextGroup(group, prov)
 		cost := countTokens(chunk)
 		if used+cost > budget {
 			block.DroppedAtomIDs = append(block.DroppedAtomIDs, group.atomIDs()...)
@@ -293,10 +374,18 @@ func contextGroupKey(atom domain.Atom) (key, title string) {
 	return "memory", "memory"
 }
 
+// provenanceContext carries the query-time inputs the provenance renderer
+// needs for state staleness labels.
+type provenanceContext struct {
+	now     time.Time
+	horizon time.Duration
+	limit   float64
+}
+
 // renderContextGroup renders one whole group. Trusted atoms are normal bullets;
 // untrusted atoms move under the fenced header and every one of their lines is
 // blockquoted.
-func renderContextGroup(group contextGroup) string {
+func renderContextGroup(group contextGroup, prov provenanceContext) string {
 	var rendered strings.Builder
 	rendered.WriteString("### ")
 	rendered.WriteString(group.title)
@@ -308,7 +397,7 @@ func renderContextGroup(group contextGroup) string {
 			continue
 		}
 		rendered.WriteString("\n")
-		rendered.WriteString(renderContextAtom(atom))
+		rendered.WriteString(renderContextAtom(atom, prov))
 	}
 
 	if len(untrusted) > 0 {
@@ -316,7 +405,7 @@ func renderContextGroup(group contextGroup) string {
 		rendered.WriteString(ContextUntrustedHeader)
 		for _, atom := range untrusted {
 			rendered.WriteString("\n")
-			rendered.WriteString(renderUntrustedContextAtom(atom))
+			rendered.WriteString(renderUntrustedContextAtom(atom, prov))
 		}
 	}
 	return rendered.String()
@@ -364,9 +453,11 @@ func collapseSingleSlotAtoms(atoms []domain.Atom) ([]domain.Atom, []string) {
 	return kept, dropped
 }
 
-// contextProvenance renders the [date · trust] prefix plus a stale marker so
-// the model can tell old facts from new ones.
-func contextProvenance(atom domain.Atom) string {
+// contextProvenance renders the [date 路 trust] prefix plus staleness so the
+// model can tell old facts from new ones. State atoms carry an explicit
+// verification label (已证实 / 超龄) instead of the legacy [stale?] guess,
+// because their validity anchor is known.
+func contextProvenance(atom domain.Atom, prov provenanceContext) string {
 	if atom.RecordedAt.IsZero() {
 		return ""
 	}
@@ -374,8 +465,25 @@ func contextProvenance(atom domain.Atom) string {
 	if trust := string(atom.Trust); trust != "" {
 		marker += " · " + trust
 	}
+	if atom.FactClass.IsState() {
+		labels := make([]string, 0, 2)
+		if StateStaleness(atom, prov.now, prov.horizon) > 1 {
+			labels = append(labels, "超龄")
+		}
+		if atom.VerifiedAt == nil {
+			labels = append(labels, "未证实")
+		}
+		if len(labels) == 0 {
+			labels = append(labels, "已证实")
+		}
+		marker += " · " + strings.Join(labels, "")
+		if atom.Claim.Qualifiers["corroborated_by"] != "" {
+			marker += " · 协同"
+		}
+		return marker + "] "
+	}
 	marker += "]"
-	if time.Since(atom.RecordedAt) > staleAfterDays*24*time.Hour {
+	if prov.now.Sub(atom.RecordedAt) > staleAfterDays*24*time.Hour {
 		marker += " [stale?]"
 	}
 	return marker + " "
@@ -383,8 +491,8 @@ func contextProvenance(atom domain.Atom) string {
 
 // renderContextAtom renders a trusted atom as a bullet with provenance and a
 // drill-down source reference. The full source content is never inlined.
-func renderContextAtom(atom domain.Atom) string {
-	line := "- " + contextProvenance(atom) + atom.Text
+func renderContextAtom(atom domain.Atom, prov provenanceContext) string {
+	line := "- " + contextProvenance(atom, prov) + atom.Text
 	if source := atom.Evidence.SourceEventID; source != "" {
 		line += " (source:" + source + ")"
 	}
@@ -394,8 +502,8 @@ func renderContextAtom(atom domain.Atom) string {
 // renderUntrustedContextAtom blockquotes every line of the atom so injected
 // text stays quoted data. Provenance rides along so untrusted facts still
 // carry their age and origin.
-func renderUntrustedContextAtom(atom domain.Atom) string {
-	body := contextProvenance(atom) + atom.Text
+func renderUntrustedContextAtom(atom domain.Atom, prov provenanceContext) string {
+	body := contextProvenance(atom, prov) + atom.Text
 	if source := atom.Evidence.SourceEventID; source != "" {
 		body += " (source:" + source + ")"
 	}

@@ -77,7 +77,9 @@ Commands:
   import <path> [--force]                 Replace the store from a .mem archive
   reextract --source <event-id> [--apply] Diff or apply extraction for one event
   doctor                                 Check integrity and report counts
-  prune                                  Soft-expire atoms whose TTL has passed
+	prune                                  Soft-expire atoms whose TTL has passed
+	classify [--apply]                     V5.1 fact migration: classify fact atoms, backfill verified_at
+	confirm <atom-id>                      V5.1 user verification: refresh an atom's verified_at
   daemon [--addr H:P] [--tls-cert F --tls-key F]
                                          Run the foreground daemon (exclusive lock)
   daemon start [--addr H:P] [--tls-cert F --tls-key F]
@@ -141,6 +143,8 @@ var commands = map[string]commandFunc{
 	"reextract": cmdReextract,
 	"doctor":    cmdDoctor,
 	"prune":     cmdPrune,
+	"classify":  cmdClassify,
+	"confirm":   cmdConfirm,
 	"daemon":    cmdDaemon,
 	"mcp":       cmdMCP,
 	"ui":        cmdUI,

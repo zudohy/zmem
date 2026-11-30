@@ -130,6 +130,21 @@ func toolDefinitions() []map[string]any {
 				"required": []string{"id"},
 			},
 		},
+		{
+			"name":        "zmem_confirm",
+			"description": "Confirm that a memory atom is still accurate: refreshes its verification timestamp so mutable state stays fresh.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id": map[string]any{
+						"type":        "string",
+						"minLength":   1,
+						"description": "Memory atom id to verify",
+					},
+				},
+				"required": []string{"id"},
+			},
+		},
 	}
 }
 
@@ -171,7 +186,7 @@ func (b *bridge) callTool(ctx context.Context, raw json.RawMessage) (any, *rpcEr
 
 func isToolName(name string) bool {
 	switch name {
-	case "zmem_add", "zmem_search", "zmem_get", "zmem_list", "zmem_update", "zmem_delete":
+	case "zmem_add", "zmem_search", "zmem_get", "zmem_list", "zmem_update", "zmem_delete", "zmem_confirm":
 		return true
 	default:
 		return false
@@ -283,6 +298,13 @@ func (b *bridge) execute(ctx context.Context, name string, arguments map[string]
 			return nil, invalidArguments(err)
 		}
 		return b.request(ctx, "DELETE", atomPath(id), nil)
+
+	case "zmem_confirm":
+		id, err := requiredString(arguments, "id", "id")
+		if err != nil {
+			return nil, invalidArguments(err)
+		}
+		return b.request(ctx, "POST", "/v1/confirm", map[string]any{"atom_id": id})
 	}
 	return nil, &toolFailure{code: "invalid_arguments", message: "unknown tool"}
 }

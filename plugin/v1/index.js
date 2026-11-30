@@ -2,9 +2,64 @@
 import { createHash as createHash2 } from "node:crypto";
 
 // src/runtime.ts
-import { readFile } from "node:fs/promises";
+import { readFile as readFile2 } from "node:fs/promises";
 import { homedir } from "node:os";
+import { join as join2 } from "node:path";
+
+// src/spool.ts
+import { appendFile, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+var spoolName = "plugin-spool.jsonl";
+var spoolLimit = 500;
+function spoolPath(home) {
+  return join(home, spoolName);
+}
+async function spoolPush(home, entry) {
+  try {
+    await mkdir(home, { recursive: true });
+    await appendFile(spoolPath(home), JSON.stringify(entry) + `
+`, "utf8");
+  } catch {}
+}
+async function spoolDrain(home) {
+  let raw;
+  try {
+    raw = await readFile(spoolPath(home), "utf8");
+  } catch {
+    return [];
+  }
+  const entries = [];
+  for (const line of raw.split(`
+`)) {
+    if (!line.trim())
+      continue;
+    try {
+      entries.push(JSON.parse(line));
+    } catch {}
+    if (entries.length >= spoolLimit)
+      break;
+  }
+  return entries;
+}
+async function spoolReplace(home, entries) {
+  const path = spoolPath(home);
+  if (entries.length === 0) {
+    await rm(path, { force: true });
+    return;
+  }
+  const tmp = path + ".tmp";
+  await writeEntries(tmp, entries);
+  await rename(tmp, path);
+}
+async function writeEntries(path, entries) {
+  const lines = entries.map((entry) => JSON.stringify(entry)).join(`
+`) + `
+`;
+  await rm(path, { force: true });
+  await appendFile(path, lines, "utf8");
+}
+
+// src/runtime.ts
 var REQUEST_TIMEOUT_MS = 5000;
 var DEFAULT_MEMORY_HOME = ".zmem";
 var RUNTIME_FILE = "runtime.json";
@@ -26,7 +81,7 @@ function isRecord(value) {
 }
 function memoryHome(env = process.env) {
   const configured = env.ZMEM_HOME?.trim() || env.MEM_HOME?.trim() || env.MEMORY_HOME?.trim();
-  return configured ? configured : join(homedir(), DEFAULT_MEMORY_HOME);
+  return configured ? configured : join2(homedir(), DEFAULT_MEMORY_HOME);
 }
 function isAbsoluteHttpUrl(value) {
   return /^https?:\/\/[^/]/i.test(value);
@@ -49,10 +104,10 @@ function pickAgentToken(agents, agentName) {
 }
 async function readRuntime(env = process.env, agentName) {
   const home = memoryHome(env);
-  const path = join(home, RUNTIME_FILE);
+  const path = join2(home, RUNTIME_FILE);
   let raw;
   try {
-    raw = await readFile(path, "utf8");
+    raw = await readFile2(path, "utf8");
   } catch {
     throw new MemoryPluginError("runtime_unavailable", "memory runtime.json is unavailable");
   }
@@ -111,11 +166,26 @@ async function request(options, agentName) {
     init.body = JSON.stringify(options.body);
   }
   let response;
-  try {
-    response = await fetch(`${baseUrl(runtime.addr)}${options.path}`, init);
-  } catch {
+  let lastError;
+  for (let attempt = 0;attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(`${baseUrl(runtime.addr)}${options.path}`, init);
+      lastError = undefined;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (response === undefined) {
+    await spoolPush(runtime.home, {
+      method: options.method,
+      path: options.path,
+      body: options.body,
+      queued_at: Date.now()
+    });
     throw new MemoryPluginError("daemon_unavailable", "memory daemon is unavailable");
   }
+  await spoolFlush(runtime);
   let text;
   try {
     text = await response.text();
@@ -140,6 +210,40 @@ async function request(options, agentName) {
     throw new MemoryPluginError("invalid_response", "memory daemon returned an invalid response");
   }
   return parsed;
+}
+async function spoolFlush(runtime) {
+  const pending = await spoolDrain(runtime.home);
+  if (pending.length === 0) {
+    return;
+  }
+  const remaining = [];
+  for (const entry of pending) {
+    if (remaining.length > 0) {
+      remaining.push(entry);
+      continue;
+    }
+    try {
+      const init = {
+        method: entry.method,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${runtime.token}`
+        },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      };
+      if (entry.body !== undefined) {
+        init.body = JSON.stringify(entry.body);
+      }
+      const replayed = await fetch(`${baseUrl(runtime.addr)}${entry.path}`, init);
+      if (!replayed.ok) {
+        remaining.push(entry);
+      }
+    } catch {
+      remaining.push(entry);
+    }
+  }
+  await spoolReplace(runtime.home, remaining);
 }
 function compact(input) {
   const output = {};
@@ -859,10 +963,10 @@ function createHookCore(deps = {}) {
 
 // src/trace.ts
 import { appendFileSync as appendFileSync2, mkdirSync } from "node:fs";
-import { dirname, join as join2 } from "node:path";
+import { dirname, join as join3 } from "node:path";
 var tracePath = process.env.MEMORY_TRACE_PATH?.trim() || "";
 function configureTrace(home = memoryHome()) {
-  tracePath = process.env.MEMORY_TRACE_PATH?.trim() || join2(home, "plugin-trace.jsonl");
+  tracePath = process.env.MEMORY_TRACE_PATH?.trim() || join3(home, "plugin-trace.jsonl");
 }
 function pluginTrace(event, fields = {}) {
   if (!tracePath)
@@ -1071,183 +1175,6 @@ function createMemoryHooks(deps = {}) {
     flush: () => core.flush()
   };
 }
-
-// src/probe.ts
-import { mkdirSync as mkdirSync2, readFileSync, writeFileSync } from "node:fs";
-import { dirname as dirname2, join as join3 } from "node:path";
-var PLUGIN_API_VERSION = "1.19.5";
-var DEFAULT_HOST_VERSION = "2.2.1";
-var PROBE_FILE = "plugin-probe.json";
-function pinnedApiCapabilities() {
-  return { contextAgent: true, chatMessageAgent: true };
-}
-function detectConfigKey(config) {
-  if (typeof config === "object" && config !== null && !Array.isArray(config)) {
-    if (Object.prototype.hasOwnProperty.call(config, "plugins")) {
-      return "plugins";
-    }
-    if (Object.prototype.hasOwnProperty.call(config, "plugin")) {
-      return "plugin";
-    }
-  }
-  return "unknown";
-}
-function configKeyFromEnv(env = process.env) {
-  const file = env.OPENCODE_CONFIG?.trim();
-  if (file) {
-    try {
-      return detectConfigKey(JSON.parse(readFileSync(file, "utf8")));
-    } catch {
-      return "unknown";
-    }
-  }
-  const inline = env.OPENCODE_CONFIG_CONTENT?.trim();
-  if (inline) {
-    try {
-      return detectConfigKey(JSON.parse(inline));
-    } catch {
-      return "unknown";
-    }
-  }
-  return "unknown";
-}
-function resolveProbePath(home, env = process.env) {
-  const override = env.MEMORY_PROBE_PATH?.trim();
-  return override ? override : join3(home, PROBE_FILE);
-}
-function writeProbe(path, input) {
-  const document = {
-    hostVersion: input.hostVersion,
-    pluginApiVersion: PLUGIN_API_VERSION,
-    configKey: input.configKey,
-    contextAgent: input.contextAgent,
-    chatMessageAgent: input.chatMessageAgent,
-    checkedAt: input.checkedAt ?? new Date().toISOString(),
-    home: input.home
-  };
-  mkdirSync2(dirname2(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(document, null, 2)}
-`, "utf8");
-  return document;
-}
-function probeInputFromEnv(config, env = process.env) {
-  const home = memoryHome(env);
-  const capabilities = pinnedApiCapabilities();
-  return {
-    hostVersion: env.OPENCODE_VERSION?.trim() || DEFAULT_HOST_VERSION,
-    configKey: detectConfigKey(config),
-    contextAgent: capabilities.contextAgent,
-    chatMessageAgent: capabilities.chatMessageAgent,
-    home
-  };
-}
-function writeStartupProbe(config, env = process.env) {
-  const input = probeInputFromEnv(config, env);
-  return writeProbe(resolveProbePath(input.home, env), input);
-}
-function writeHostProbe(hostVersion, env = process.env) {
-  const home = memoryHome(env);
-  const capabilities = pinnedApiCapabilities();
-  return writeProbe(resolveProbePath(home, env), {
-    hostVersion: hostVersion?.trim() || env.OPENCODE_VERSION?.trim() || DEFAULT_HOST_VERSION,
-    configKey: configKeyFromEnv(env),
-    contextAgent: capabilities.contextAgent,
-    chatMessageAgent: capabilities.chatMessageAgent,
-    home
-  });
-}
-
-// src/tools.ts
-import { tool } from "@opencode-ai/plugin";
-var tools = {
-  zmem_add: tool({
-    description: "Store a durable memory atom in the local memory daemon. Use for facts, preferences, decisions, and learnings worth recalling later.",
-    args: {
-      content: tool.schema.string().min(1).describe("Memory text to store"),
-      type: tool.schema.string().optional().describe("Optional source type for the memory"),
-      visibility: tool.schema.enum(["private", "namespace", "global"]).optional().describe("Who may read the memory: private (owner only), namespace, or global. Defaults to namespace."),
-      idempotency_key: tool.schema.string().optional().describe("Optional key that makes a retried write idempotent"),
-      metadata: tool.schema.record(tool.schema.string(), tool.schema.string()).optional().describe("Optional string metadata attached to the memory")
-    },
-    async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).add(args));
-    }
-  }),
-  zmem_search: tool({
-    description: "Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores.",
-    args: {
-      query: tool.schema.string().min(1).describe("Search query"),
-      limit: tool.schema.number().int().positive().optional().describe("Maximum number of hits to return")
-    },
-    async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).search(args));
-    }
-  }),
-  zmem_get: tool({
-    description: "Fetch one memory atom by its exact id.",
-    args: {
-      id: tool.schema.string().min(1).describe("Memory atom id")
-    },
-    async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).get(args.id));
-    }
-  }),
-  zmem_list: tool({
-    description: "List memory atoms visible to the current agent, optionally including inactive atoms.",
-    args: {
-      limit: tool.schema.number().int().nonnegative().optional().describe("Maximum number of atoms to return"),
-      include_inactive: tool.schema.boolean().optional().describe("Include deleted or expired atoms")
-    },
-    async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).list(args));
-    }
-  }),
-  zmem_update: tool({
-    description: "Change a memory atom's lifecycle status. Use deleted to forget, expired to retire, or active to restore.",
-    args: {
-      id: tool.schema.string().min(1).describe("Memory atom id"),
-      status: tool.schema.enum(["deleted", "expired", "active"]).describe("New lifecycle status")
-    },
-    async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).update(args.id, args.status));
-    }
-  }),
-  zmem_delete: tool({
-    description: "Soft-delete a memory atom by id.",
-    args: {
-      id: tool.schema.string().min(1).describe("Memory atom id")
-    },
-    async execute(args, context) {
-      return runTool(() => createMemoryClient(context.agent).remove(args.id));
-    }
-  })
-};
-
-// src/index.ts
-function writeProbeSafely(config) {
-  try {
-    writeStartupProbe(config);
-  } catch {
-    console.error("[zmem] capability probe could not be written");
-  }
-}
-var ZmemPlugin = async () => {
-  configureTrace();
-  pluginTrace("v1_server_start");
-  writeProbeSafely(undefined);
-  const hooks = {
-    config: async (config) => {
-      writeProbeSafely(config);
-    },
-    tool: tools,
-    ...createMemoryHooks()
-  };
-  pluginTrace("v1_hooks_registered");
-  return hooks;
-};
-
-// src/server.ts
-import { tool as tool2 } from "@opencode-ai/plugin";
 
 // src/v2-hooks.ts
 function stringField(value) {
@@ -1510,7 +1437,234 @@ async function registerMemoryHooksV2(context, deps = {}) {
   return { registered, unavailable, flush: core.flush };
 }
 
+// src/host-adapter.ts
+function createV1Adapter() {
+  return {
+    capabilities: () => ({
+      assistantStream: false,
+      compaction: true,
+      permission: true,
+      commandEvents: true
+    }),
+    register: async (deps) => createMemoryHooks(deps)
+  };
+}
+function createV2Adapter(context) {
+  return {
+    capabilities: () => ({
+      assistantStream: false,
+      compaction: true,
+      permission: false,
+      commandEvents: false
+    }),
+    register: (deps) => registerMemoryHooksV2(context, deps)
+  };
+}
+
+// src/probe.ts
+import { mkdirSync as mkdirSync2, readFileSync, writeFileSync } from "node:fs";
+import { dirname as dirname2, join as join4 } from "node:path";
+var PLUGIN_API_VERSION = "1.19.5";
+var DEFAULT_HOST_VERSION = "2.2.1";
+var PROBE_FILE = "plugin-probe.json";
+function pinnedApiCapabilities() {
+  return { contextAgent: true, chatMessageAgent: true };
+}
+function detectConfigKey(config) {
+  if (typeof config === "object" && config !== null && !Array.isArray(config)) {
+    if (Object.prototype.hasOwnProperty.call(config, "plugins")) {
+      return "plugins";
+    }
+    if (Object.prototype.hasOwnProperty.call(config, "plugin")) {
+      return "plugin";
+    }
+  }
+  return "unknown";
+}
+function configKeyFromEnv(env = process.env) {
+  const file = env.OPENCODE_CONFIG?.trim();
+  if (file) {
+    try {
+      return detectConfigKey(JSON.parse(readFileSync(file, "utf8")));
+    } catch {
+      return "unknown";
+    }
+  }
+  const inline = env.OPENCODE_CONFIG_CONTENT?.trim();
+  if (inline) {
+    try {
+      return detectConfigKey(JSON.parse(inline));
+    } catch {
+      return "unknown";
+    }
+  }
+  return "unknown";
+}
+function resolveProbePath(home, env = process.env) {
+  const override = env.MEMORY_PROBE_PATH?.trim();
+  return override ? override : join4(home, PROBE_FILE);
+}
+function writeProbe(path, input) {
+  const document = {
+    hostVersion: input.hostVersion,
+    pluginApiVersion: PLUGIN_API_VERSION,
+    configKey: input.configKey,
+    contextAgent: input.contextAgent,
+    chatMessageAgent: input.chatMessageAgent,
+    assistantStream: input.assistantStream ?? false,
+    checkedAt: input.checkedAt ?? new Date().toISOString(),
+    home: input.home
+  };
+  mkdirSync2(dirname2(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(document, null, 2)}
+`, "utf8");
+  return document;
+}
+function probeInputFromEnv(config, env = process.env) {
+  const home = memoryHome(env);
+  const capabilities = pinnedApiCapabilities();
+  return {
+    hostVersion: env.OPENCODE_VERSION?.trim() || DEFAULT_HOST_VERSION,
+    configKey: detectConfigKey(config),
+    contextAgent: capabilities.contextAgent,
+    chatMessageAgent: capabilities.chatMessageAgent,
+    home
+  };
+}
+function writeStartupProbe(config, env = process.env, assistantStream = false) {
+  const input = probeInputFromEnv(config, env);
+  input.assistantStream = assistantStream;
+  return writeProbe(resolveProbePath(input.home, env), input);
+}
+function writeHostProbe(hostVersion, env = process.env, assistantStream = false) {
+  const home = memoryHome(env);
+  const capabilities = pinnedApiCapabilities();
+  return writeProbe(resolveProbePath(home, env), {
+    hostVersion: hostVersion?.trim() || env.OPENCODE_VERSION?.trim() || DEFAULT_HOST_VERSION,
+    configKey: configKeyFromEnv(env),
+    contextAgent: capabilities.contextAgent,
+    chatMessageAgent: capabilities.chatMessageAgent,
+    assistantStream,
+    home
+  });
+}
+
+// src/tools.ts
+import { tool } from "@opencode-ai/plugin";
+function fenceToolTrustedHits(response) {
+  if (typeof response !== "object" || response === null)
+    return response;
+  const hits = response.hits;
+  if (!Array.isArray(hits))
+    return response;
+  for (const hit of hits) {
+    if (typeof hit !== "object" || hit === null)
+      continue;
+    const record = hit;
+    if (record.trust !== "tool" || typeof record.text !== "string")
+      continue;
+    record.text = record.text.split(`
+`).map((line) => `> ${line}`).join(`
+`);
+  }
+  return response;
+}
+var tools = {
+  zmem_add: tool({
+    description: "Store a durable memory atom in the local memory daemon. Use for facts, preferences, decisions, and learnings worth recalling later.",
+    args: {
+      content: tool.schema.string().min(1).describe("Memory text to store"),
+      type: tool.schema.string().optional().describe("Optional source type for the memory"),
+      visibility: tool.schema.enum(["private", "namespace", "global"]).optional().describe("Who may read the memory: private (owner only), namespace, or global. Defaults to namespace."),
+      idempotency_key: tool.schema.string().optional().describe("Optional key that makes a retried write idempotent"),
+      metadata: tool.schema.record(tool.schema.string(), tool.schema.string()).optional().describe("Optional string metadata attached to the memory")
+    },
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).add(args));
+    }
+  }),
+  zmem_search: tool({
+    description: 'Search stored memories by text and entity relevance. Returns ranked hits with ids, text, and scores. Use scope="failures" to search past tool failures; their text arrives fenced as quoted data.',
+    args: {
+      query: tool.schema.string().min(1).describe("Search query"),
+      limit: tool.schema.number().int().positive().optional().describe("Maximum number of hits to return"),
+      scope: tool.schema.string().optional().describe('Search surface: "failures" for tool-failure notes; omit for regular memories')
+    },
+    async execute(args, context) {
+      return runTool(async () => {
+        const response = await createMemoryClient(context.agent).search(args);
+        return fenceToolTrustedHits(response);
+      });
+    }
+  }),
+  zmem_get: tool({
+    description: "Fetch one memory atom by its exact id.",
+    args: {
+      id: tool.schema.string().min(1).describe("Memory atom id")
+    },
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).get(args.id));
+    }
+  }),
+  zmem_list: tool({
+    description: "List memory atoms visible to the current agent, optionally including inactive atoms.",
+    args: {
+      limit: tool.schema.number().int().nonnegative().optional().describe("Maximum number of atoms to return"),
+      include_inactive: tool.schema.boolean().optional().describe("Include deleted or expired atoms")
+    },
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).list(args));
+    }
+  }),
+  zmem_update: tool({
+    description: "Change a memory atom's lifecycle status. Use deleted to forget, expired to retire, or active to restore.",
+    args: {
+      id: tool.schema.string().min(1).describe("Memory atom id"),
+      status: tool.schema.enum(["deleted", "expired", "active"]).describe("New lifecycle status")
+    },
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).update(args.id, args.status));
+    }
+  }),
+  zmem_delete: tool({
+    description: "Soft-delete a memory atom by id.",
+    args: {
+      id: tool.schema.string().min(1).describe("Memory atom id")
+    },
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).remove(args.id));
+    }
+  })
+};
+
+// src/index.ts
+var adapter = createV1Adapter();
+function writeProbeSafely(config) {
+  try {
+    writeStartupProbe(config, process.env, adapter.capabilities().assistantStream);
+  } catch {
+    console.error("[zmem] capability probe could not be written");
+  }
+}
+var ZmemPlugin = async () => {
+  configureTrace();
+  pluginTrace("v1_server_start");
+  writeProbeSafely(undefined);
+  const hooks = await adapter.register();
+  pluginTrace("v1_hooks_registered", {
+    capabilities: adapter.capabilities()
+  });
+  return {
+    config: async (config) => {
+      writeProbeSafely(config);
+    },
+    tool: tools,
+    ...hooks
+  };
+};
+
 // src/server.ts
+import { tool as tool2 } from "@opencode-ai/plugin";
 var SERVER_PLUGIN_ID = "zmem";
 function resultContent(result) {
   if (typeof result === "string")
@@ -1525,14 +1679,15 @@ function resultContent(result) {
 async function initialize(context) {
   configureTrace();
   pluginTrace("setup_start", { hostVersion: context?.app?.version ?? "" });
+  const adapter = createV2Adapter(context);
   try {
-    writeHostProbe(context?.app?.version);
-    pluginTrace("probe_written");
+    writeHostProbe(context?.app?.version, process.env, adapter.capabilities().assistantStream);
+    pluginTrace("probe_written", { capabilities: adapter.capabilities() });
   } catch {
     pluginTrace("probe_failed");
     console.error("[zmem] capability probe could not be written");
   }
-  const registration = await registerMemoryHooksV2(context);
+  const registration = await adapter.register();
   pluginTrace("hooks_registered", {
     registered: registration.registered,
     unavailable: registration.unavailable

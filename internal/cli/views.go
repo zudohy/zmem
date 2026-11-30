@@ -66,6 +66,8 @@ type atomJSON struct {
 	AccessCount  int64        `json:"access_count"`
 	ContentHash  string       `json:"content_hash"`
 	SingleSlot   string       `json:"single_slot,omitempty"`
+	FactClass    string       `json:"fact_class,omitempty"`
+	VerifiedAt   *time.Time   `json:"verified_at,omitempty"`
 }
 
 // eventJSON mirrors the daemon's source event shape.
@@ -315,6 +317,8 @@ func atomJSONOf(atom domain.Atom) atomJSON {
 		AccessCount:  atom.AccessCount,
 		ContentHash:  atom.ContentHash,
 		SingleSlot:   atom.SingleSlot,
+		FactClass:    string(atom.FactClass),
+		VerifiedAt:   atom.VerifiedAt,
 	}
 	if atom.Claim.Object.Entity != nil {
 		view.Claim.Object.Entity = &entityRefJSON{

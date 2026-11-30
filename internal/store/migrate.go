@@ -16,12 +16,15 @@ import (
 // SchemaVersion is the newest schema version this binary can apply. It is the
 // value written to PRAGMA user_version and the lower bound used by the
 // newer-than-binary refusal.
-const SchemaVersion = 9
+const SchemaVersion = 12
 
-// migration is one embedded SQL script and the version it installs.
+// migration is one embedded SQL script and the version it installs. The
+// optional guard is a SQL expression evaluated before the script: a false
+// result skips the statements while still advancing the version cursor.
 type migration struct {
 	version int
 	file    string
+	guard   string
 }
 
 // migrations lists every script in apply order. The runner uses user_version as
@@ -36,6 +39,18 @@ var migrations = []migration{
 	{version: 7, file: "migrations/007_result_body.sql"},
 	{version: 8, file: "migrations/008_backfill_event_fields.sql"},
 	{version: 9, file: "migrations/009_failure_fts.sql"},
+	{version: 10, file: "migrations/010_v5_facts.sql"},
+	// 011 rebuilds memory_events to admit the "verified" audit type. The
+	// guard inspects the stored DDL: a database whose memory_events was
+	// created with the verified CHECK already in place (fresh installs read
+	// the updated 001) skips the rebuild entirely, keeping the fresh-open
+	// cold-start cost of this migration near zero.
+	{version: 11, file: "migrations/011_verified_events.sql",
+		guard: `SELECT sql NOT LIKE '%verified%' FROM sqlite_master WHERE type = 'table' AND name = 'memory_events'`},
+	// 012 admits the probe job kind (V5.1 S3) with the same guard pattern:
+	// fresh installs read the updated 001 and skip the rebuild.
+	{version: 12, file: "migrations/012_probe_jobs.sql",
+		guard: `SELECT sql NOT LIKE '%probe%' FROM sqlite_master WHERE type = 'table' AND name = 'jobs'`},
 }
 
 //go:embed migrations/*.sql
@@ -268,6 +283,19 @@ func checkIntegrity(ctx context.Context, db *sql.DB, path string) error {
 // records its version. All DDL is transactional in SQLite, so a failure leaves
 // the previous schema untouched.
 func applyMigration(ctx context.Context, db *sql.DB, m migration) error {
+	if m.guard != "" {
+		var needed bool
+		if err := db.QueryRowContext(ctx, "SELECT ("+m.guard+")").Scan(&needed); err != nil {
+			return fmt.Errorf("store: guard migration %d: %w", m.version, err)
+		}
+		if !needed {
+			if _, err := db.ExecContext(ctx, "PRAGMA user_version = "+strconv.Itoa(m.version)); err != nil {
+				return fmt.Errorf("store: set user_version %d: %w", m.version, err)
+			}
+			return nil
+		}
+	}
+
 	script, err := migrationFS.ReadFile(m.file)
 	if err != nil {
 		return fmt.Errorf("store: read migration %d: %w", m.version, err)

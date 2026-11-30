@@ -227,7 +227,7 @@ func TestTools(t *testing.T) {
 			t.Fatalf("initialize protocolVersion = %q, want echo 2025-03-26", second.ProtocolVersion)
 		}
 
-		requireSixTools(t, responses[2])
+		requireSevenTools(t, responses[2])
 
 		add := decodeToolResult(t, responses[3])
 		if add.IsError || !add.Envelope.OK {
@@ -510,7 +510,7 @@ func TestTools(t *testing.T) {
 		}
 
 		requireRPCError(t, responses[7], "10", -32602)
-		requireSixTools(t, responses[8])
+		requireSevenTools(t, responses[8])
 	})
 }
 
@@ -598,7 +598,7 @@ func decodeInitialize(t *testing.T, response rpcResponse) initializeResult {
 	return result
 }
 
-func requireSixTools(t *testing.T, response rpcResponse) {
+func requireSevenTools(t *testing.T, response rpcResponse) {
 	t.Helper()
 	if response.Error != nil {
 		t.Fatalf("tools/list error = %#v", response.Error)
@@ -617,8 +617,8 @@ func requireSixTools(t *testing.T, response rpcResponse) {
 	if err := json.Unmarshal(response.Result, &result); err != nil {
 		t.Fatalf("decode tools/list result: %v", err)
 	}
-	if len(result.Tools) != 6 {
-		t.Fatalf("tools/list count = %d, want exactly 6", len(result.Tools))
+	if len(result.Tools) != 7 {
+		t.Fatalf("tools/list count = %d, want exactly 7", len(result.Tools))
 	}
 
 	want := []struct {
@@ -631,6 +631,7 @@ func requireSixTools(t *testing.T, response rpcResponse) {
 		{"zmem_list", nil},
 		{"zmem_update", []string{"id", "status"}},
 		{"zmem_delete", []string{"id"}},
+		{"zmem_confirm", []string{"id"}},
 	}
 	for index, expected := range want {
 		tool := result.Tools[index]

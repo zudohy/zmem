@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -245,6 +246,67 @@ type Server struct {
 	// extractionRejected counts events the quality gate turned away. Like
 	// extractionDropped it is surfaced through doctor so loss stays observable.
 	extractionRejected atomic.Int64
+	// consolidateRejected counts procedures the verifier turned away (V4.3 §2).
+	consolidateRejected atomic.Int64
+	// lastRequestUnix tracks when the most recent HTTP request arrived,
+	// so the Sleep-time Worker knows when the daemon is idle. Atomic to
+	// avoid contending with the server's RWMutex on every request.
+	lastRequestUnix atomic.Int64
+
+	// stateSettings carries the V5.1 query-time staleness knobs parsed from
+	// the environment once at construction: the state horizon, the injection
+	// staleness limit, and the unverified-state retention line for prune.
+	stateSettings stateSettings
+	// runtimePath is the runtime.json location the server was built from;
+	// the watcher derives its watch.json location from it.
+	runtimePath string
+	// watchFailures counts probe or commit failures in the observation
+	// channel so silent watcher loss stays doctor-visible.
+	watchFailures atomic.Int64
+}
+
+// stateSettings holds the V5.1 fact-lifecycle tunables. Defaults match the
+// design: horizon 336h, injection limit 2 horizons, retention 4320h.
+type stateSettings struct {
+	horizon   time.Duration
+	injectLim float64
+	retention time.Duration
+}
+
+// stateSettingsFromEnv reads ZMEM_STATE_HORIZON (Go duration or seconds),
+// ZMEM_STALE_INJECT (float), and ZMEM_STATE_RETENTION (Go duration or
+// seconds). Invalid values fall back to the design defaults, never error.
+func stateSettingsFromEnv() stateSettings {
+	settings := stateSettings{horizon: 336 * time.Hour, injectLim: 2, retention: 4320 * time.Hour}
+	if raw := strings.TrimSpace(os.Getenv("ZMEM_STATE_HORIZON")); raw != "" {
+		if parsed, ok := parseDurationOrSeconds(raw); ok && parsed > 0 {
+			settings.horizon = parsed
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("ZMEM_STALE_INJECT")); raw != "" {
+		if parsed, err := strconv.ParseFloat(raw, 64); err == nil && parsed > 0 {
+			settings.injectLim = parsed
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("ZMEM_STATE_RETENTION")); raw != "" {
+		if parsed, ok := parseDurationOrSeconds(raw); ok && parsed > 0 {
+			settings.retention = parsed
+		}
+	}
+	return settings
+}
+
+// parseDurationOrSeconds accepts "336h" style durations or a bare second
+// count like "1209600".
+func parseDurationOrSeconds(raw string) (time.Duration, bool) {
+	if parsed, err := time.ParseDuration(raw); err == nil {
+		return parsed, true
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, false
+	}
+	return time.Duration(seconds * float64(time.Second)), true
 }
 
 // New validates the configuration and constructs a server around st. It
@@ -280,6 +342,8 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 	if addr == "" {
 		addr = DefaultAddr
 	}
+
+	stateCfg := stateSettingsFromEnv()
 
 	certFile := strings.TrimSpace(cfg.TLSCertFile)
 	if certFile == "" {
@@ -339,10 +403,12 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 		operatorAgent:  operatorAgent,
 		importMaxBytes: maxBytes,
 		now:            time.Now,
+		runtimePath:    strings.TrimSpace(cfg.RuntimePath),
 		writer:         writer,
 		writerCancel:   writerCancel,
 		extractQueue:   make(chan extractionRequest, extractionQueueSize),
 		extractCancel:  extractCancel,
+		stateSettings:  stateCfg,
 	}
 	if llmExtractor != nil {
 		server.llmBreaker = llm.NewBreaker(5, 60*time.Second)
@@ -350,6 +416,9 @@ func New(st *store.Store, cfg Config) (*Server, error) {
 	server.startExtractionWorker(extractCtx)
 	server.startRunSweeper(extractCtx)
 	server.startPruneSweeper(extractCtx)
+	server.startConsolidateWorker(extractCtx)
+	server.startConsolidateSweeper(extractCtx)
+	server.startWatcher(extractCtx)
 	return server, nil
 }
 

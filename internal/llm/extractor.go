@@ -54,12 +54,117 @@ type Atom struct {
 	// ref_id's validity. Empty means a plain insert.
 	Operation string `json:"operation,omitempty"`
 	RefID     string `json:"ref_id,omitempty"`
+	// FactClass marks the assertion as mutable system state ("state") or
+	// durable knowledge ("evergreen"). Anything other than "state" is
+	// normalized to evergreen.
+	FactClass string `json:"fact_class,omitempty"`
 }
 
 type Result struct {
 	Entities []Entity `json:"entities"`
 	Edges    []Edge   `json:"edges"`
 	Atoms    []Atom   `json:"atoms"`
+}
+
+// FactItem is one fact atom submitted for LLM classification.
+type FactItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// FactClassification is the model's verdict for one fact atom: "state" for
+// mutable system state, anything else normalizes to evergreen.
+type FactClassification struct {
+	ID        string `json:"id"`
+	FactClass string `json:"fact_class"`
+}
+
+const factClassifySystemPrompt = `你是 zmem 的事实分类器。判断每条断言描述的是可变的系统状态还是不变的领域知识。
+规则：
+- state：版本号、端口、路径配置、进程、地址、"当前"类陈述——会随系统演进改变的内容
+- evergreen：设计原则、领域知识、偏好、因果规律——不随系统演进失效的内容
+- 不确定时填 evergreen
+必须输出纯 JSON 数组，不要输出 Markdown。`
+
+// ClassifyFacts batch-classifies fact atoms as state or evergreen (V5.1 S1
+// migration primary path). It issues one chat completion per call; the caller
+// controls batch size.
+func (e *Extractor) ClassifyFacts(ctx context.Context, items []FactItem) ([]FactClassification, error) {
+	if e == nil {
+		return nil, errors.New("llm: extractor is nil")
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	payload, err := json.Marshal(items)
+	if err != nil {
+		return nil, fmt.Errorf("llm: marshal classification items: %w", err)
+	}
+	body := map[string]any{
+		"model":       e.config.Model,
+		"temperature": 0,
+		"messages": []map[string]string{
+			{"role": "system", "content": factClassifySystemPrompt},
+			{"role": "user", "content": "分类以下断言，输出 JSON 数组 [{\"id\":..., \"fact_class\":\"state 或 evergreen\"}]：\n" + string(payload)},
+		},
+	}
+	requestBody, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("llm: marshal classification request: %w", err)
+	}
+	url := strings.TrimRight(e.config.BaseURL, "/") + "/chat/completions"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(requestBody))
+	if err != nil {
+		return nil, fmt.Errorf("llm: create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.config.APIKey)
+	resp, err := e.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("llm: request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	var envelope struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		return nil, fmt.Errorf("llm: decode response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		message := "classification failed"
+		if envelope.Error != nil && envelope.Error.Message != "" {
+			message = envelope.Error.Message
+		}
+		return nil, fmt.Errorf("llm: %s (status %d)", message, resp.StatusCode)
+	}
+	if len(envelope.Choices) == 0 {
+		return nil, errors.New("llm: classification response has no choices")
+	}
+	content := stripJSONFences(envelope.Choices[0].Message.Content)
+	var verdicts []FactClassification
+	if err := json.Unmarshal([]byte(content), &verdicts); err != nil {
+		return nil, fmt.Errorf("llm: decode classifications: %w", err)
+	}
+	return verdicts, nil
+}
+
+// stripJSONFences removes ```json / ``` fences around a model response.
+func stripJSONFences(raw string) string {
+	raw = strings.TrimSpace(raw)
+	raw = strings.TrimPrefix(raw, "```json")
+	raw = strings.TrimPrefix(raw, "```")
+	raw = strings.TrimSuffix(raw, "```")
+	return strings.TrimSpace(raw)
 }
 
 type Extractor struct {
@@ -275,7 +380,8 @@ func userPrompt(content string) string {
       "confidence": 0.0,
       "importance": 0.0,
       "valid_from": "YYYY-MM-DD 或空",
-      "valid_to": "YYYY-MM-DD 或空"
+      "valid_to": "YYYY-MM-DD 或空",
+      "fact_class": "state 或 evergreen"
     }
   ]
 }
@@ -286,6 +392,7 @@ func userPrompt(content string) string {
 3. edge 只连接 entities 中出现的实体。
 4. 时间不明确时留空。
 5. 没有可抽取内容时返回空数组。
+6. fact_class：断言描述可变的系统状态（版本号、端口、路径配置、进程、"当前"类陈述）填 "state"；描述不变的领域知识或设计原则填 "evergreen"；不确定时填 "evergreen"。
 
 SOURCE:
 ` + content

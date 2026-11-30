@@ -64,7 +64,8 @@ const atomSelectColumns = `
     qualifiers, polarity, source_event_id, evidence_span, evidence_start,
     evidence_end, trust, confidence, importance, status, event_time, valid_from,
     valid_to, recorded_at, expires_at, supersedes_id, superseded_by,
-    last_accessed, access_count, content_hash, single_slot`
+    last_accessed, access_count, content_hash, single_slot, fact_class,
+    verified_at`
 
 // atomInsertSQL inserts every atom column the domain carries. Timestamps are
 // bound as INTEGER Unix microseconds and optional values bind NULL.
@@ -76,8 +77,9 @@ INSERT INTO memory_atoms (
     qualifiers, polarity, source_event_id, evidence_span, evidence_start,
     evidence_end, trust, confidence, importance, status, event_time, valid_from,
     valid_to, recorded_at, expires_at, supersedes_id, superseded_by,
-    last_accessed, access_count, content_hash, single_slot
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    last_accessed, access_count, content_hash, single_slot, fact_class,
+    verified_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // rowScanner is satisfied by *sql.Row and *sql.Rows.
 type rowScanner interface {
@@ -113,7 +115,7 @@ func (s *Store) InsertAtom(ctx context.Context, atom domain.Atom) (domain.Atom, 
 	var stored domain.Atom
 	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		stored, err = insertFreshAtomTx(ctx, tx, atom)
+		stored, err = insertFreshAtomTx(ctx, tx, atom, true)
 		return err
 	})
 	if err != nil {
@@ -124,13 +126,19 @@ func (s *Store) InsertAtom(ctx context.Context, atom domain.Atom) (domain.Atom, 
 
 // insertFreshAtomTx writes one new active atom and its created event inside the
 // caller's write transaction. Callers have already normalized, validated, and
-// content-hashed the atom; single_slot is derived from the predicate registry.
-func insertFreshAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (domain.Atom, error) {
-	slot, err := deriveSingleSlot(ctx, tx, atom)
-	if err != nil {
-		return domain.Atom{}, err
+// content-hashed the atom; single_slot is derived from the predicate registry
+// unless occupySlot is false, which the V5.1 cross-trust coexistence path
+// uses so two active atoms may hold one logical slot as a linked conflict.
+func insertFreshAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom, occupySlot bool) (domain.Atom, error) {
+	if occupySlot {
+		slot, err := deriveSingleSlot(ctx, tx, atom)
+		if err != nil {
+			return domain.Atom{}, err
+		}
+		atom.SingleSlot = slot
+	} else {
+		atom.SingleSlot = ""
 	}
-	atom.SingleSlot = slot
 	if err := insertAtomRow(ctx, tx, atom); err != nil {
 		return domain.Atom{}, classifyAtomWriteError(err)
 	}
@@ -562,6 +570,8 @@ func atomInsertArgs(atom domain.Atom) []any {
 		atom.AccessCount,
 		atom.ContentHash,
 		nullString(atom.SingleSlot),
+		string(atom.FactClass),
+		timePtrMicros(atom.VerifiedAt),
 	}
 }
 
@@ -577,10 +587,10 @@ func scanAtom(row rowScanner) (domain.Atom, error) {
 		subjectEntityID, objectEntityID                      sql.NullString
 		objectLiteral, objectLiteralType                     sql.NullString
 		sourceEventID                                        sql.NullString
-		trustStr, statusStr                                  string
+		trustStr, statusStr, factClass                       string
 		confidence, importance                               float64
 		eventTime, validFrom, validTo, recordedAt, expiresAt sql.NullInt64
-		lastAccessed                                         sql.NullInt64
+		lastAccessed, verifiedAt                             sql.NullInt64
 		supersedesID, supersededBy, singleSlot               sql.NullString
 		accessCount                                          int64
 		evidenceStart, evidenceEnd                           int
@@ -595,7 +605,8 @@ func scanAtom(row rowScanner) (domain.Atom, error) {
 		&qualifiers, &polarity, &sourceEventID, &evidenceSpan, &evidenceStart,
 		&evidenceEnd, &trustStr, &confidence, &importance, &statusStr, &eventTime, &validFrom,
 		&validTo, &recordedAt, &expiresAt, &supersedesID, &supersededBy,
-		&lastAccessed, &accessCount, &contentHash, &singleSlot,
+		&lastAccessed, &accessCount, &contentHash, &singleSlot, &factClass,
+		&verifiedAt,
 	)
 	if err != nil {
 		return domain.Atom{}, err
@@ -647,6 +658,8 @@ func scanAtom(row rowScanner) (domain.Atom, error) {
 	atom.AccessCount = accessCount
 	atom.ContentHash = contentHash
 	atom.SingleSlot = singleSlot.String
+	atom.FactClass = domain.FactClass(factClass)
+	atom.VerifiedAt = nullableTime(verifiedAt)
 	return atom, nil
 }
 

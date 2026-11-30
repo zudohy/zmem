@@ -6,7 +6,12 @@ retrieval, and the SQLite store. The companion OpenCode TypeScript plugin adds
 memory tools and capture hooks. There is no second service runtime and no
 Postgres, Neo4j, or Redis dependency.
 
-Full design: `../ARCHITECTURE.md` (or `D:\memory-stack\ARCHITECTURE.md`).
+V5.1 adds the fact lifecycle: atoms are classified as mutable `state` or
+durable `evergreen` knowledge, staleness is a query-time score (like decay,
+never written), and three verification entries (probe match, user confirm,
+independent dual-source) refresh `verified_at` to keep state atoms fresh.
+
+Full design: `docs/ARCHITECTURE_V5.zh-CN.md` (V5.1) and `../ARCHITECTURE.md`.
 
 ## Project Principles
 
@@ -44,18 +49,8 @@ find them.
 
 ![zmem 架构图](docs/zmem-architecture.svg)
 
-The diagram is generated, not drawn by hand: `bun scripts/architecture-diagram.mjs`
-writes both [`docs/zmem-architecture.excalidraw`](docs/zmem-architecture.excalidraw)
-(editable — open it at [excalidraw.com](https://excalidraw.com) or with the VS
-Code Excalidraw extension) and the SVG that renders here. Runs are deterministic,
-and the script refuses to write a scene with dangling bindings, overlapping
-cards, a connector crossing a box, an endpoint off a border, or text that does
-not fit its card.
-
-Labels are Chinese; technical nouns (`SQLite`, `FTS5`, `BM25`, `RRF`, `HTTP /v1`,
-`MCP`, `JSON-RPC`, `TLS`, `WAL`) stay in Latin. The visual language follows the
-Excalidraw export style: hand-drawn paths, a light group panel per layer,
-open-V arrowheads, and a dashed pattern for optional edges.
+The diagram is generated, not drawn by hand: `bun scripts/architecture-diagram-v5.mjs`
+writes both the excalidraw source and the SVG that renders here.
 
 ## Lifecycle
 
@@ -93,6 +88,14 @@ response. Regenerate with `bun scripts/forgetting-curve.mjs`.
 the daemon API server-side, so the browser never receives a bearer token, and it
 only reads: no write path is exposed.
 
+The Overview page shows V5.1 health metrics: state atom count, stale atom
+count, cross-trust contradiction pairs, and watch probe failures. The Memories
+page adds fact-class badges (State/evergreen), staleness indicators, trust
+badges, verification status, and quick filter tabs. The detail drawer shows
+a staleness gauge with verified_at and corroboration. The Graph page renders
+state atoms with an amber outline, stale atoms semi-transparent, and
+contradiction edges as dashed red lines.
+
 | Overview | Memories |
 | --- | --- |
 | ![inspector overview](docs/ui/01-overview.png) | ![inspector memories](docs/ui/02-memories.png) |
@@ -116,12 +119,10 @@ contains no account identifiers either.
 
 ## Status
 
-Milestones through T35 are implemented: domain invariants, SQLite schema with
-FTS5, secret redaction and admission, atomization and deduplication, conflict
-and lifecycle handling, hybrid BM25 plus entity retrieval with RRF and decay,
-export and import, an authenticated daemon with tenancy and sharing, the MCP
-stdio bridge, the OpenCode plugin, the cross-platform release matrix, and an
-opt-in TLS transport for remote clients.
+V4.3 (procedural engine, consolidation verifier, semantic dedup L4, skill
+revision, trace API) and V5.1 (fact lifecycle, state classification, query-time
+staleness, three verification entries, cross-trust gate, watch observation
+channel, classify migration) are implemented. Schema is at v12.
 
 v1 is local by default: loopback binds use plain HTTP. It does not encrypt the
 database, does not sync to a cloud, and does not send telemetry. Whole-store

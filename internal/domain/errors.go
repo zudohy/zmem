@@ -19,6 +19,7 @@ var (
 	ErrMissingObject      = errors.New("claim object entity or literal is required")
 	ErrAmbiguousObject    = errors.New("claim object must be an entity or a literal, not both")
 	ErrInvalidKind        = errors.New("invalid kind")
+	ErrInvalidFactClass   = errors.New("fact_class must be state or evergreen")
 	ErrInvalidStatus      = errors.New("invalid status")
 	ErrInvalidPolarity    = errors.New("invalid polarity")
 	ErrInvalidTrust       = errors.New("invalid trust")

@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"zmem/internal/config"
+	"zmem/internal/daemon"
 	"zmem/internal/domain"
 	"zmem/internal/export"
 	"zmem/internal/pipeline"
@@ -99,7 +101,7 @@ func cmdAdd(a *app, args []string) error {
 // cmdSearch runs hybrid retrieval plus decay, or POST /v1/search when a daemon
 // is healthy.
 func cmdSearch(a *app, args []string) error {
-	positionals, values, flags, err := parseCommandArgs(args, map[string]bool{"limit": true}, map[string]bool{"episodes": true, "failures": true})
+	positionals, values, flags, err := parseCommandArgs(args, map[string]bool{"limit": true}, map[string]bool{"episodes": true, "failures": true, "procedures": true})
 	if err != nil {
 		return err
 	}
@@ -117,6 +119,8 @@ func cmdSearch(a *app, args []string) error {
 	scope := ""
 	if flags["failures"] {
 		scope = "failures"
+	} else if flags["procedures"] {
+		scope = "procedures"
 	}
 
 	mode, err := a.openData()
@@ -630,14 +634,36 @@ func cmdDoctor(a *app, args []string) error {
 	if err != nil {
 		return err
 	}
+	horizon := 336 * time.Hour
+	if parsed, ok := parseStateHorizonFromEnv(); ok {
+		horizon = parsed
+	}
+	now := time.Now().UTC()
+	stateCount, staleCount := int64(0), int64(0)
+	for _, atom := range active {
+		if !atom.FactClass.IsState() {
+			continue
+		}
+		stateCount++
+		if retrieval.StateStaleness(atom, now, horizon) > 2 {
+			staleCount++
+		}
+	}
+	contradictionLinks, err := mode.store.CountContradictionLinks(ctx)
+	if err != nil {
+		return err
+	}
 	response := doctorResponse{
 		Status:        "ok",
 		Integrity:     "ok",
 		SchemaVersion: version,
 		Counts: map[string]int64{
-			"atoms":         int64(len(all)),
-			"active_atoms":  int64(len(active)),
-			"memory_events": int64(len(events)),
+			"atoms":                           int64(len(all)),
+			"active_atoms":                    int64(len(active)),
+			"memory_events":                   int64(len(events)),
+			"state_atoms":                     stateCount,
+			"stale_state_atoms":               staleCount,
+			"cross_trust_contradiction_pairs": contradictionLinks,
 		},
 		Warning:          config.PlaintextAtRestWarning,
 		EncryptionAtRest: false,
@@ -645,12 +671,178 @@ func cmdDoctor(a *app, args []string) error {
 	return a.respond(response, func(w io.Writer) { printDoctorResult(w, response) })
 }
 
+// parseStateHorizonFromEnv reads ZMEM_STATE_HORIZON for the direct-mode
+// staleness report, mirroring the daemon-side setting.
+func parseStateHorizonFromEnv() (time.Duration, bool) {
+	raw := strings.TrimSpace(os.Getenv("ZMEM_STATE_HORIZON"))
+	if raw == "" {
+		return 0, false
+	}
+	if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+		return parsed, true
+	}
+	if seconds, err := strconv.ParseFloat(raw, 64); err == nil && seconds > 0 {
+		return time.Duration(seconds * float64(time.Second)), true
+	}
+	return 0, false
+}
+
+// cmdClassify runs the V5.1 fact migration: regex classification of active
+// fact atoms plus the verified_at backfill. Dry-run by default; --apply
+// writes. Daemon mode delegates to POST /v1/classify (operator identity).
+func cmdClassify(a *app, args []string) error {
+	positionals, _, bools, err := parseCommandArgs(args, nil, map[string]bool{"apply": true})
+	if err != nil {
+		return err
+	}
+	if len(positionals) != 0 {
+		return usagef("classify takes no positional arguments")
+	}
+
+	mode, err := a.openData()
+	if err != nil {
+		return err
+	}
+	defer mode.Close()
+
+	apply := bools["apply"]
+	if mode.http != nil {
+		var response daemon.ClassifyReport
+		if err := mode.http.doJSON("POST", "/v1/classify", struct {
+			Apply bool `json:"apply"`
+		}{Apply: apply}, &response); err != nil {
+			return err
+		}
+		return a.respond(response, func(w io.Writer) { printClassifyResult(w, response) })
+	}
+
+	ctx := context.Background()
+	atoms, err := mode.store.ListAtoms(ctx, store.AtomFilter{})
+	if err != nil {
+		return err
+	}
+	report := daemon.ClassifyReport{Applied: apply, Items: make([]daemon.ClassifyItem, 0)}
+	for _, atom := range atoms {
+		if atom.Kind != domain.KindFact {
+			continue
+		}
+		item := daemon.ClassifyItem{
+			ID:        atom.ID,
+			Text:      atom.Text,
+			FactClass: string(daemon.ClassifyFactText(atom.Text)),
+		}
+		verified := atom.VerifiedAt
+		if verified == nil {
+			anchor := atom.EffectiveValidFrom()
+			if anchor.IsZero() {
+				continue
+			}
+			verified = &anchor
+			item.VerifiedAt = verified.UTC().Format(time.RFC3339)
+		}
+		item.Changed = apply && (atom.FactClass != domain.FactClass(item.FactClass) || atom.VerifiedAt == nil)
+		report.Facts++
+		if item.FactClass == string(domain.FactClassState) {
+			report.States++
+		}
+		if item.Changed {
+			if err := mode.store.SetFactClassification(ctx, atom.ID, domain.FactClass(item.FactClass), verified, defaultAgent); err != nil {
+				return err
+			}
+		}
+		report.Items = append(report.Items, item)
+	}
+	return a.respond(report, func(w io.Writer) { printClassifyResult(w, report) })
+}
+
+// cmdConfirm records a user verification for one atom (V5.1 S4): the
+// sanctioned write that refreshes verified_at from the human channel.
+func cmdConfirm(a *app, args []string) error {
+	positionals, _, _, err := parseCommandArgs(args, nil, nil)
+	if err != nil {
+		return err
+	}
+	if len(positionals) != 1 {
+		return usagef("confirm takes exactly one atom id")
+	}
+	atomID := strings.TrimSpace(positionals[0])
+	if atomID == "" {
+		return usagef("confirm takes exactly one atom id")
+	}
+
+	mode, err := a.openData()
+	if err != nil {
+		return err
+	}
+	defer mode.Close()
+
+	var response struct {
+		AtomID       string `json:"atom_id"`
+		VerifiedAt   string `json:"verified_at"`
+		Corroborated string `json:"corroborated_by,omitempty"`
+	}
+	if mode.http != nil {
+		if err := mode.http.doJSON("POST", "/v1/confirm", struct {
+			AtomID string `json:"atom_id"`
+		}{AtomID: atomID}, &response); err != nil {
+			return err
+		}
+	} else {
+		verifiedAt := time.Now().UTC().Truncate(time.Microsecond)
+		if err := mode.store.RecordVerification(context.Background(), atomID, defaultAgent, verifiedAt); err != nil {
+			if errors.Is(err, store.ErrAtomNotFound) {
+				return failf("not_found", "atom not found")
+			}
+			return err
+		}
+		response.AtomID = atomID
+		response.VerifiedAt = verifiedAt.Format(time.RFC3339Nano)
+	}
+	return a.respond(response, func(w io.Writer) {
+		fmt.Fprintf(w, "confirmed %s at %s\n", response.AtomID, response.VerifiedAt)
+		if response.Corroborated != "" {
+			fmt.Fprintf(w, "corroborated by %s\n", response.Corroborated)
+		}
+	})
+}
+
+// staleRetentionFromEnv reads ZMEM_STATE_RETENTION for direct-mode prune,
+// falling back to the design default of 180 days.
+func staleRetentionFromEnv() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv("ZMEM_STATE_RETENTION")); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			return parsed
+		}
+		if seconds, err := strconv.ParseFloat(raw, 64); err == nil && seconds > 0 {
+			return time.Duration(seconds * float64(time.Second))
+		}
+	}
+	return 4320 * time.Hour
+}
+
+// printClassifyResult renders the migration report for human output.
+func printClassifyResult(w io.Writer, report daemon.ClassifyReport) {
+	mode := "dry-run"
+	if report.Applied {
+		mode = "applied"
+	}
+	fmt.Fprintf(w, "classify %s: %d facts (%d state)\n", mode, report.Facts, report.States)
+	for _, item := range report.Items {
+		marker := " "
+		if item.Changed {
+			marker = "*"
+		}
+		fmt.Fprintf(w, "%s %s [%s] %s\n", marker, item.ID, item.FactClass, item.Text)
+	}
+}
+
 // cmdPrune applies retention in direct or daemon mode. Events and source
 // evidence are never deleted; --purge-after only scrubs the content of already
 // soft-deleted atoms while keeping their rows and audit events.
 func cmdPrune(a *app, args []string) error {
-	positionals, values, _, err := parseCommandArgs(args,
-		map[string]bool{"days": true, "max-atoms": true, "purge-after": true}, nil)
+	positionals, values, bools, err := parseCommandArgs(args,
+		map[string]bool{"days": true, "max-atoms": true, "purge-after": true},
+		map[string]bool{"stale": true})
 	if err != nil {
 		return err
 	}
@@ -669,6 +861,7 @@ func cmdPrune(a *app, args []string) error {
 	if err != nil {
 		return err
 	}
+	stale := bools["stale"]
 
 	mode, err := a.openData()
 	if err != nil {
@@ -677,10 +870,11 @@ func cmdPrune(a *app, args []string) error {
 	defer mode.Close()
 
 	request := struct {
-		Days       int `json:"days"`
-		MaxAtoms   int `json:"max_atoms"`
-		PurgeAfter int `json:"purge_after"`
-	}{Days: days, MaxAtoms: maxAtoms, PurgeAfter: purgeAfter}
+		Days       int  `json:"days"`
+		MaxAtoms   int  `json:"max_atoms"`
+		PurgeAfter int  `json:"purge_after"`
+		Stale      bool `json:"stale"`
+	}{Days: days, MaxAtoms: maxAtoms, PurgeAfter: purgeAfter, Stale: stale}
 
 	if mode.http != nil {
 		var response pruneResponse
@@ -700,6 +894,8 @@ func cmdPrune(a *app, args []string) error {
 		Days:           days,
 		MaxAtoms:       maxAtoms,
 		PurgeAfterDays: purgeAfter,
+		StaleState:     stale,
+		StaleRetention: staleRetentionFromEnv(),
 		Actor:          defaultAgent,
 	})
 	if err != nil {

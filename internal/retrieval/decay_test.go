@@ -344,12 +344,17 @@ func TestDecayExplain(t *testing.T) {
 			}
 		}
 
-		// Every field except the two access-stat columns stays byte-identical.
+		// V4.3 C6: RecordAccess may also update importance (gain +0.01 capped
+		// at 0.89), expires_at (diminishing renewal), and qualifiers
+		// (ttl_renewals counter). Everything else must stay identical.
 		want := before
 		want.LastAccessed = afterRollback.LastAccessed
 		want.AccessCount = afterRollback.AccessCount
+		want.Importance = afterRollback.Importance
+		want.ExpiresAt = afterRollback.ExpiresAt
+		want.Claim.Qualifiers = afterRollback.Claim.Qualifiers
 		if !reflect.DeepEqual(want, afterRollback) {
-			t.Errorf("RecordAccess changed fields other than last_accessed/access_count:\nbefore=%#v\nafter=%#v", want, afterRollback)
+			t.Errorf("RecordAccess changed fields beyond the access-stat + V4.3 C6 set:\nbefore=%#v\nafter=%#v", want, afterRollback)
 		}
 	})
 }

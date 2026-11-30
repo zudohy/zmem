@@ -211,13 +211,16 @@ const (
 	MemoryEventAccessed MemoryEventType = "accessed"
 	// MemoryEventRestored records a restore from deleted or expired.
 	MemoryEventRestored MemoryEventType = "restored"
+	// MemoryEventVerified records an independent confirmation that refreshed
+	// verified_at (V5.1 S4: the only write that extends a state atom's life).
+	MemoryEventVerified MemoryEventType = "verified"
 )
 
 // Valid reports whether e is a supported memory event type.
 func (e MemoryEventType) Valid() bool {
 	switch e {
 	case MemoryEventCreated, MemoryEventUpdated, MemoryEventSuperseded, MemoryEventDeleted,
-		MemoryEventExpired, MemoryEventAccessed, MemoryEventRestored:
+		MemoryEventExpired, MemoryEventAccessed, MemoryEventRestored, MemoryEventVerified:
 		return true
 	default:
 		return false
@@ -226,6 +229,35 @@ func (e MemoryEventType) Valid() bool {
 
 // String returns the wire representation of e.
 func (e MemoryEventType) String() string { return string(e) }
+
+// FactClass splits fact atoms into mutable system state and evergreen
+// knowledge. The empty value is the legacy default and behaves as evergreen.
+type FactClass string
+
+const (
+	// FactClassState marks a claim about mutable system state whose validity
+	// decays without re-verification.
+	FactClassState FactClass = "state"
+	// FactClassEvergreen marks durable knowledge with no validity horizon.
+	FactClassEvergreen FactClass = "evergreen"
+)
+
+// Valid reports whether f is a supported fact class, including the legacy
+// empty value.
+func (f FactClass) Valid() bool {
+	switch f {
+	case "", FactClassState, FactClassEvergreen:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsState reports whether the atom is classified as mutable state.
+func (f FactClass) IsState() bool { return f == FactClassState }
+
+// String returns the wire representation of f.
+func (f FactClass) String() string { return string(f) }
 
 // JobKind is the work a background job performs.
 type JobKind string
@@ -243,12 +275,14 @@ const (
 	JobReextract JobKind = "reextract"
 	// JobBackfill populates indexes or projections.
 	JobBackfill JobKind = "backfill"
+	// JobProbe executes one watch.json observation probe (V5.1 S3).
+	JobProbe JobKind = "probe"
 )
 
 // Valid reports whether k is a supported job kind.
 func (k JobKind) Valid() bool {
 	switch k {
-	case JobExtract, JobDedupe, JobConsolidate, JobExpire, JobReextract, JobBackfill:
+	case JobExtract, JobDedupe, JobConsolidate, JobExpire, JobReextract, JobBackfill, JobProbe:
 		return true
 	default:
 		return false

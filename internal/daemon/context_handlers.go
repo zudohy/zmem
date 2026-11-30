@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,6 +54,16 @@ type toolErrorResponse struct {
 // handleContext runs hybrid retrieval, applies decay, filters by read
 // authorization, and assembles a prompt block with the default 1200-token
 // budget unless the caller supplied one.
+// contextBuilder returns a context assembler wired with the server's V5.1
+// staleness settings so the injection filter and provenance labels follow
+// ZMEM_STATE_HORIZON and ZMEM_STALE_INJECT.
+func (s *Server) contextBuilder(tokenBudget int) *retrieval.ContextBuilder {
+	builder := retrieval.NewContextBuilder(tokenBudget)
+	builder.StateHorizon = s.stateSettings.horizon
+	builder.StaleInjectLimit = s.stateSettings.injectLim
+	return builder
+}
+
 func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent authenticatedAgent) {
 	var req contextRequest
 	if !decodeJSON(w, r, &req) {
@@ -121,7 +132,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 			}
 		}
 	}
-	block := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(orderCoreFirst(atoms))
+	block := s.contextBuilder(req.TokenBudget).BuildAtoms(orderCoreFirst(atoms))
 	if req.FallbackCore && block.UsedTokens == 0 {
 		coreAtoms, coreErr := s.contextCoreAtoms(r.Context(), agent, grants)
 		if coreErr != nil {
@@ -131,7 +142,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request, agent aut
 		// An empty retrieval must not turn "recent memories" into undirected
 		// noise: keep only core atoms that share at least one query term.
 		coreAtoms = filterAtomsMatchingQuery(coreAtoms, query)
-		coreBlock := retrieval.NewContextBuilder(req.TokenBudget).BuildAtoms(coreAtoms)
+		coreBlock := s.contextBuilder(req.TokenBudget).BuildAtoms(coreAtoms)
 		if coreBlock.UsedTokens > 0 {
 			block = coreBlock
 		}
@@ -158,8 +169,10 @@ const (
 	coreImportanceThreshold = retrieval.CoreImportanceThreshold
 )
 
-// orderCoreFirst stable-partitions atoms so core blocks ride first while the
-// rest keep their retrieval rank.
+// orderCoreFirst stable-partitions atoms so core blocks (importance ≥0.9,
+// including procedures at 0.92) ride first while the rest keep their rank.
+// Procedures get an extra recency tie-break so the latest rule wins when
+// multiple procedures compete for the ≤5 Core slots.
 func orderCoreFirst(atoms []domain.Atom) []domain.Atom {
 	core := make([]domain.Atom, 0, len(atoms))
 	rest := make([]domain.Atom, 0, len(atoms))
@@ -170,6 +183,17 @@ func orderCoreFirst(atoms []domain.Atom) []domain.Atom {
 		}
 		rest = append(rest, atom)
 	}
+	sort.SliceStable(core, func(i, j int) bool {
+		pi := core[i].Claim.Predicate == "procedure"
+		pj := core[j].Claim.Predicate == "procedure"
+		if pi != pj {
+			return pi
+		}
+		if pi && pj {
+			return core[i].RecordedAt.After(core[j].RecordedAt)
+		}
+		return false
+	})
 	return append(core, rest...)
 }
 

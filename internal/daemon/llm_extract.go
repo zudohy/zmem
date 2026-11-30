@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -19,12 +20,26 @@ import (
 // promote an extracted atom straight into the pinned block.
 const extractionImportanceCap = 0.89
 
+// stateImportanceCap keeps mutable state atoms below both evergreen facts
+// (0.89) and verified procedures (0.92): transient claims rank by recency and
+// verification, never by pinned importance.
+const stateImportanceCap = 0.69
+
 func cappedImportance(value float64) float64 {
 	scored := score(value, 0.5)
 	if scored > extractionImportanceCap {
 		return extractionImportanceCap
 	}
 	return scored
+}
+
+// factClassOf normalizes the extractor's fact_class output: only an explicit
+// "state" is mutable state; everything else is evergreen.
+func factClassOf(raw string) domain.FactClass {
+	if strings.EqualFold(strings.TrimSpace(raw), string(domain.FactClassState)) {
+		return domain.FactClassState
+	}
+	return domain.FactClassEvergreen
 }
 
 func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent authenticatedAgent, visibility domain.Visibility, result llm.Result) ([]store.AtomCommitResult, int, error) {
@@ -65,6 +80,7 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 		if !kind.Valid() {
 			kind = domain.KindNote
 		}
+		factClass := factClassOf(candidate.FactClass)
 		qualifiers := map[string]string{}
 		if len(candidate.Topics) > 0 {
 			qualifiers["topics"] = strings.Join(candidate.Topics, ",")
@@ -98,6 +114,18 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 			ValidFrom:  parseDate(candidate.ValidFrom),
 			ValidTo:    parseDate(candidate.ValidTo),
 			RecordedAt: event.RecordedAt,
+			FactClass:  factClass,
+		}
+		if factClass.IsState() {
+			if atom.Importance > stateImportanceCap {
+				atom.Importance = stateImportanceCap
+			}
+			if atom.ValidFrom == nil {
+				anchor := event.RecordedAt
+				atom.ValidFrom = &anchor
+			}
+			verified := *atom.ValidFrom
+			atom.VerifiedAt = &verified
 		}
 		atom.RootID = atom.ID
 		switch strings.ToLower(strings.TrimSpace(candidate.Operation)) {
@@ -125,6 +153,9 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 				return nil, rejected, err
 			}
 			results = append(results, committed)
+			if committed.Deduped {
+				s.noteIndependentCorroboration(ctx, event, agent, committed.Atom)
+			}
 		}
 	}
 
@@ -157,6 +188,43 @@ func (s *Server) commitLLM(ctx context.Context, event domain.SourceEvent, agent 
 		})
 	}
 	return results, rejected, nil
+}
+
+// noteIndependentCorroboration implements the S5 dual-source verification
+// entry: a re-assertion that dedupes onto an existing state atom refreshes
+// its verified_at only when the two assertions came from different sessions
+// and the newer one is a user message, not a tool-derived echo. Same-session
+// restatements verify nothing — they ride the normal access path.
+func (s *Server) noteIndependentCorroboration(ctx context.Context, event domain.SourceEvent, agent authenticatedAgent, existing domain.Atom) {
+	if !existing.FactClass.IsState() {
+		return
+	}
+	sourceID := strings.TrimSpace(existing.Evidence.SourceEventID)
+	if sourceID == "" || sourceID == event.ID {
+		return
+	}
+	if event.Type != domain.SourceMessage || strings.TrimSpace(event.SessionID) == "" {
+		return
+	}
+	origin, err := s.store.GetSourceEvent(ctx, sourceID)
+	if err != nil {
+		return
+	}
+	if strings.TrimSpace(origin.SessionID) == "" || origin.SessionID == event.SessionID {
+		return
+	}
+	// The corroborator is session-scoped so the same agent asserting from a
+	// different session still registers as an independent source.
+	corroborator := event.SessionID + ":" + agent.ID
+	if err := s.store.RecordVerification(ctx, existing.ID, corroborator, s.now().UTC()); err != nil {
+		log.Printf("zmem: corroboration verification for atom %s failed: %v", existing.ID, err)
+		return
+	}
+	// Repoint the evidence to the latest confirming event so the next
+	// same-session restatement is recognized as non-independent.
+	if err := s.store.TouchAtomEvidence(ctx, existing.ID, event.ID); err != nil {
+		log.Printf("zmem: touch evidence for atom %s: %v", existing.ID, err)
+	}
 }
 
 func (s *Server) ensureLLMEntity(ctx context.Context, namespaceID, name, typeName string) (domain.EntityRef, error) {

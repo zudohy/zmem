@@ -185,13 +185,33 @@ func commitAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (AtomCommit
 			return AtomCommitResult{}, err
 		}
 		if found {
+			// V5.1 S2 cross-trust gate: a replacement may only come from the
+			// same trust tier. A user assertion never silently retires a tool
+			// observation (or the reverse) 鈥?both coexist, linked as a
+			// contradiction the next same-tier write (or a probe) settles.
+			// The newcomer does not occupy the single-cardinality slot: the
+			// partial unique index forbids two active holders, and the
+			// contradiction link carries the conflict instead.
+			if old.Trust != atom.Trust {
+				stored, err := insertFreshAtomTx(ctx, tx, atom, false)
+				if err != nil {
+					return AtomCommitResult{}, err
+				}
+				if _, err := tx.ExecContext(ctx,
+					`INSERT OR IGNORE INTO atom_links (from_atom_id, to_atom_id, type, created_at)
+					 VALUES (?, ?, ?, ?)`,
+					stored.ID, old.ID, string(domain.LinkContradicts), stored.RecordedAt.UnixMicro()); err != nil {
+					return AtomCommitResult{}, fmt.Errorf("store: link contradiction %s -> %s: %w", stored.ID, old.ID, err)
+				}
+				return AtomCommitResult{Atom: stored, Contradicts: []string{old.ID}}, nil
+			}
 			stored, err := supersedeAtomTx(ctx, tx, old.ID, atom, atom.OwnerAgent)
 			if err != nil {
 				return AtomCommitResult{}, err
 			}
 			return AtomCommitResult{Atom: stored, SupersededID: old.ID}, nil
 		}
-		stored, err := insertFreshAtomTx(ctx, tx, atom)
+		stored, err := insertFreshAtomTx(ctx, tx, atom, true)
 		if err != nil {
 			return AtomCommitResult{}, err
 		}
@@ -207,7 +227,7 @@ func commitAtomTx(ctx context.Context, tx *sql.Tx, atom domain.Atom) (AtomCommit
 			contradicts = append(contradicts, candidate.ID)
 		}
 	}
-	stored, err := insertFreshAtomTx(ctx, tx, atom)
+	stored, err := insertFreshAtomTx(ctx, tx, atom, true)
 	if err != nil {
 		return AtomCommitResult{}, err
 	}

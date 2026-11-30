@@ -83,6 +83,8 @@ type atomView struct {
 	AccessCount  int64        `json:"access_count"`
 	ContentHash  string       `json:"content_hash"`
 	SingleSlot   string       `json:"single_slot,omitempty"`
+	FactClass    string       `json:"fact_class,omitempty"`
+	VerifiedAt   *time.Time   `json:"verified_at,omitempty"`
 }
 
 type eventView struct {
@@ -174,8 +176,8 @@ type searchRequest struct {
 	Limit int    `json:"limit"`
 	Actor string `json:"actor"`
 	// Scope routes the search. Empty runs the default memory search;
-	// "failures" runs the failure-note vertical facet (V3.3 §4), the only
-	// surface failure notes are searchable on.
+	// "failures" runs the failure-note vertical facet (V3.3 §4); "procedures"
+	// runs the procedure vertical facet (V4.3 §1.3).
 	Scope string `json:"scope"`
 }
 
@@ -211,6 +213,22 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request, _ authenti
 		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
 		return
 	}
+	now := s.now().UTC()
+	stateCount, staleCount := int64(0), int64(0)
+	for _, atom := range active {
+		if !atom.FactClass.IsState() {
+			continue
+		}
+		stateCount++
+		if retrieval.StateStaleness(atom, now, s.stateSettings.horizon) > s.stateSettings.injectLim {
+			staleCount++
+		}
+	}
+	contradictionLinks, err := s.store.CountContradictionLinks(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Status           string           `json:"status"`
 		Integrity        string           `json:"integrity"`
@@ -225,9 +243,13 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request, _ authenti
 		Warning:          config.PlaintextAtRestWarning,
 		EncryptionAtRest: false,
 		Counts: map[string]int64{
-			"atoms":         int64(len(all)),
-			"active_atoms":  int64(len(active)),
-			"memory_events": int64(len(events)),
+			"atoms":                           int64(len(all)),
+			"active_atoms":                    int64(len(active)),
+			"memory_events":                   int64(len(events)),
+			"state_atoms":                     stateCount,
+			"stale_state_atoms":               staleCount,
+			"cross_trust_contradiction_pairs": contradictionLinks,
+			"watch_failures":                  s.watchFailures.Load(),
 		},
 	})
 }
@@ -521,6 +543,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, agent auth
 		s.handleFailureSearch(w, r, agent, query, req.Limit)
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(req.Scope), "procedures") {
+		s.handleProcedureSearch(w, r, agent, query, req.Limit)
+		return
+	}
 
 	searcher := retrieval.NewHybridSearcher(s.store)
 	searcher.FTS.MaxLimit = searchCandidateLimit
@@ -609,6 +635,49 @@ func (s *Server) handleFailureSearch(w http.ResponseWriter, r *http.Request, age
 			ID:    note.ID,
 			Text:  note.Text,
 			Trust: string(note.Trust),
+		})
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Hits []searchHitView `json:"hits"`
+	}{Hits: hits})
+}
+
+// handleProcedureSearch is the procedure vertical facet (V4.3 §1.3). Only
+// the explicit scope=procedures request reaches it; grant filtering matches
+// the main search.
+func (s *Server) handleProcedureSearch(w http.ResponseWriter, r *http.Request, agent authenticatedAgent, query string, limit int) {
+	if limit <= 0 {
+		limit = defaultSearchLimit
+	}
+	if limit > searchCandidateLimit {
+		limit = searchCandidateLimit
+	}
+	searcher := retrieval.NewHybridSearcher(s.store)
+	fused, err := searcher.SearchSharded(r.Context(), query, s.agentShards(r.Context(), agent), retrieval.Filter{
+		Limit: limit,
+	})
+	if err != nil {
+		writeSearchError(w, err)
+		return
+	}
+	grants, err := s.activeSharesFor(r.Context(), agent.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "request could not be completed")
+		return
+	}
+	hits := make([]searchHitView, 0)
+	for _, hit := range fused {
+		if hit.Atom.Claim.Predicate != "procedure" {
+			continue
+		}
+		if !canReadAtom(hit.Atom, agent.ID, agent.NamespaceID, grants) {
+			continue
+		}
+		hits = append(hits, searchHitView{
+			ID:    hit.Atom.ID,
+			Text:  hit.Atom.Text,
+			Score: hit.Score,
+			Trust: string(hit.Atom.Trust),
 		})
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -960,6 +1029,8 @@ func atomViewOf(atom domain.Atom) atomView {
 		AccessCount:  atom.AccessCount,
 		ContentHash:  atom.ContentHash,
 		SingleSlot:   atom.SingleSlot,
+		FactClass:    string(atom.FactClass),
+		VerifiedAt:   atom.VerifiedAt,
 	}
 	if atom.Claim.Object.Entity != nil {
 		view.Claim.Object.Entity = &entityRefView{

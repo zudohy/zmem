@@ -177,16 +177,24 @@
   <li>V3 A2 四层信号分离：增益层 <code>ApplyImportanceGain</code>（α=0.2，管线顺序 RRF→增益→decay 写死）+ decay core 豁免（importance≥0.9 跳衰减，<code>CoreImportanceThreshold</code> 与注入置顶共用）+ confidence 质量门（提取 &lt;0.4 拒入 golden 案例钉死；注入 0&lt;conf&lt;0.6 入 untrusted fence，零值=未设不围栏）</li>
   <li>V3 §4 failure 垂直检索面：迁移 009（failure_fts 影子索引）+ UpsertFailureNote 同事务维护 + <b>所有状态变更路径摘除挂钩</b>（updateAtomStatusTx）+ RebuildFTS 双索引重建（顺带修复存量漂移：noindex=1 的失败 note 此前会被灌回主 FTS）+ <code>SearchFailureNotes</code>（ns 过滤）+ daemon <code>scope=failures</code> 路由（hit 带 trust 字段）+ CLI <code>search --failures</code> + 插件 fence 渲染契约（trust=tool 的文本引用块包裹）；生命周期测试 7 子测试全绿</li>
   <li>V3 §5 host-adapter：<code>host-adapter.ts</code> 定义 HostCapabilities（assistantStream=否的 C2 槽位）+ HostAdapter 接口 + V1/V2 适配器（委托现有 hooks/v2-hooks，零 hook 逻辑改动）+ probe 落盘 assistantStream 字段 + 两入口收薄为「构造适配器→读能力→委托注册」；验收：41/41 测试零修改通过，typecheck 清</li>
+  <li><b>V4.3 C1 Procedural Engine</b>：<code>consolidate.go</code> 实现 MINE（失败 slot 复用 + 成功链 ≥3 步 ≥2 种工具聚类）→ INDUCE（LLM 归纳 failure-avoid / success-pattern 两类规则，≤5 条/周期）→ VERIFY → LINK（<code>LinkAtoms(derived_from)</code> 跨层边）→ SERVE（importance=0.92 提交 + scope=procedures 检索面 + Core Blocks procedure 按 recency 优先置顶）</li>
+  <li><b>V4.3 C2 Consolidation Verifier</b>：三维检查（COVERAGE/PRESERVATION/FAITHFULNESS）+ 三态产出（PASS/FAIL/PENDING），独立 LLM 调用与归纳分离防自我验证；验证 prompt 只含 procedure + 源 episode 防交叉污染</li>
+  <li><b>V4.3 C3 Semantic Dedup L4</b>：<code>semantic_dedup.go</code> 实现 Jaccard 相似度聚类（embedding lane 关闭时用实体重叠度 + 同 kind 过滤）→ LLM 合并 → 去重专用验证 prompt → 提交摘要 atom + 旧版标 superseded + <code>LinkAtoms(refines)</code> 链接；排除 predicate=procedure 不参与合并</li>
+  <li><b>V4.3 C4 trace API</b>：<code>trace.go</code> 实现 <code>GET /v1/trace/{atom-id}</code>：canReadAtom 权限检查 + atom → derived_from 链 → 源 source_event，返回嵌套 JSON 证据链（含工具名+参数摘要，不含原始正文）</li>
+  <li><b>V4.3 C5 Skill Revision</b>：<code>skill_revision.go</code> 实现 PEMS 简化版评估（conciseness + consistency）→ 低分 procedure 重归纳 → 走验证门 → 新版提交 + 旧版标 superseded；≥3 条新源时触发修正</li>
+  <li><b>V4.3 C6 Engram Promotion</b>：<code>access.go</code> renewExpiresAt 改为递减续期 <code>TTL/(1+n)</code>（无硬 cap）+ importance 渐进 +0.01/次，非 procedure 封顶 0.89（与 F1 双保险）；TestDecayExplain 更新适配新行为</li>
+  <li><b>V4.3 Sleep-time Worker</b>：<code>run_sweeper.go</code> 新增 startConsolidateSweeper（空闲 ≥15 分钟 → 入队 consolidate job）+ <code>Handler</code> 追踪 lastRequestTime + config.go 注册 startConsolidateWorker/startConsolidateSweeper + consolidateRejected 计数</li>
   <li>已排除：O2（zmem.lock 文件按设计惰性存在，真凶是 O1）；N12（CLI 兜底本就是 /health 短超时探测，cli.go:190）</li>
   <li>受阻：C2 assistant 捕获——已安装的 <code>@opencode-ai/plugin</code> 包类型面没有 assistant/chat.message 钩子，需宿主暴露后才能实现（已核实，非工作量问题）</li>
 </ul>
 
-<h2>待续（下一阶段）</h2>
+<h2>待续（V4.3 后余量）</h2>
 <ul class="fix">
-  <li>V2.1 原队列余量：event_fts、turn_seq、N8、R1；整理层四件套（V2.1 §4 定稿）——core 清 TTL 随整理层交付</li>
+  <li>V2.1 原队列：event_fts、turn_seq、N8（search --kind/--since/--trust/--source）、R1（语义端点接入，可选默认关）</li>
   <li>OPERATOR.md 两条注记：scrub 顺序（先导出再 scrub）+ span 不可回放说明</li>
-  <li><b>环境项</b>：opencode-hooks-smoke.ps1 的「server entry loaded」日志断言在未改动 HEAD 上同样失败（已基线），OpenCode 日志格式与脚本断言不匹配，脚本需随宿主版本更新</li>
-  <li>V3.3 至此 A1/A2/A3/B/C 全部实现；唯一受阻项仍为 C2 assistant 捕获（宿主 API 未暴露，adapter 槽位已就绪）</li>
+  <li>V4.3 运行期观察项：PEMS 阈值实测校准、procedure Core Blocks 注入 ≤5 条上限是否足够、consolidate 空闲触发频率</li>
+  <li>环境项：opencode-hooks-smoke.ps1 的日志断言需随宿主版本更新（已基线为 HEAD 同失败）</li>
+  <li><b>已关闭</b>：V4.3 全量实施完毕（C1-C6 六组件全部落地）——procedural_rules 从 0 进入产出阶段</li>
 </ul>
 </main>
 </body>

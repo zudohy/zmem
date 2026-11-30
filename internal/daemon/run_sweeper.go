@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"sync/atomic"
 	"time"
@@ -24,6 +25,11 @@ const (
 	// eventScrubAge is the F5 horizon: message-event contents older than this
 	// are scrubbed once nothing active references them. Rows stay forever.
 	eventScrubAge = 180 * 24 * time.Hour
+	// consolidateIdleWindow is how long the daemon must be idle before
+	// the Sleep-time Worker enqueues a consolidate job (V4.3 §1 trigger).
+	consolidateIdleWindow = 15 * time.Minute
+	// consolidateCheckInterval is how often the idle check runs.
+	consolidateCheckInterval = 5 * time.Minute
 )
 
 // startRunSweeper periodically reaps open runs whose session went idle past
@@ -46,7 +52,42 @@ func (s *Server) startRunSweeper(ctx context.Context) {
 	}()
 }
 
-// startPruneSweeper soft-expires TTL-passed atoms once shortly after startup
+// startConsolidateSweeper enqueues a consolidate job when the daemon has been
+// idle for consolidateIdleWindow (V4.3 §1 trigger). The consolidate worker
+// in consolidate.go picks it up through the durable jobs queue.
+func (s *Server) startConsolidateSweeper(ctx context.Context) {
+	s.extractWG.Add(1)
+	go func() {
+		defer s.extractWG.Done()
+		ticker := time.NewTicker(consolidateCheckInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				lastUnix := s.lastRequestUnix.Load()
+				if lastUnix == 0 {
+					continue
+				}
+				last := time.Unix(lastUnix, 0).UTC()
+				if s.now().Sub(last) < consolidateIdleWindow {
+					continue
+				}
+				_, err := s.store.EnqueueJob(ctx, domain.Job{
+					ID:             fmt.Sprintf("consolidate-%d", s.now().UnixNano()),
+					NamespaceID:    "default",
+					Kind:           domain.JobConsolidate,
+					IdempotencyKey: "consolidate:sleep-time",
+				}, s.now())
+				if err != nil {
+					log.Printf("zmem: enqueue consolidate job: %v", err)
+				}
+			}
+		}
+	}()
+}
+
 // and then daily, closing the loop that default TTLs opened. Events and audit
 // rows are never touched; only atom status changes.
 func (s *Server) startPruneSweeper(ctx context.Context) {

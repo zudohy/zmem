@@ -80,6 +80,40 @@
             <strong id="stat-events" class="metric-value">–</strong>
             <span class="metric-note">保留审计历史</span>
           </article>
+          <article class="metric-card metric-state">
+            <span class="metric-label">🔄 State</span>
+            <strong id="stat-state" class="metric-value">–</strong>
+            <span class="metric-note">可变系统状态</span>
+          </article>
+          <article class="metric-card metric-stale">
+            <span class="metric-label">⏰ 陈旧</span>
+            <strong id="stat-stale" class="metric-value">–</strong>
+            <span class="metric-note">超 2× horizon</span>
+          </article>
+          <article class="metric-card metric-contradict">
+            <span class="metric-label">⚡ 矛盾对</span>
+            <strong id="stat-contradict" class="metric-value">–</strong>
+            <span class="metric-note">跨档共存冲突</span>
+          </article>
+          <article class="metric-card metric-watch">
+            <span class="metric-label">👁 Watch</span>
+            <strong id="stat-watch" class="metric-value">–</strong>
+            <span class="metric-note">探针失败</span>
+          </article>
+        </div>
+        <div id="v5-health-row" class="content-grid" hidden>
+          <article class="panel">
+            <header class="panel-head">
+              <div><h2>记忆健康分布</h2><p>V5.1 fact_class 分类比例</p></div>
+            </header>
+            <div id="health-bars" class="bar-list"></div>
+          </article>
+          <article class="panel">
+            <header class="panel-head">
+              <div><h2>最近验证的 State 原子</h2><p>V5.1 陈旧度一览</p></div>
+            </header>
+            <div id="state-list" class="state-list"></div>
+          </article>
         </div>
 
         <article class="panel category-panel">
@@ -121,6 +155,12 @@
       </section>
 
       <section id="view-memories" class="view">
+        <div class="filter-tabs" id="memory-filter-tabs">
+          <button class="filter-tab is-active" data-fc="all">全部 <span class="fc-count" id="fc-all">–</span></button>
+          <button class="filter-tab" data-fc="state">🔄 State <span class="fc-count" id="fc-state">–</span></button>
+          <button class="filter-tab" data-fc="evergreen">常青 <span class="fc-count" id="fc-evergreen">–</span></button>
+          <button class="filter-tab" data-fc="unclassified">未分类 <span class="fc-count" id="fc-unclassified">–</span></button>
+        </div>
         <div class="toolbar">
           <label class="field search-field">
             <span class="sr-only">搜索记忆</span>
@@ -137,7 +177,7 @@
         <article class="panel">
           <div class="table-wrap">
             <table class="memory-table">
-              <thead><tr><th>记忆</th><th>类型</th><th>状态</th><th>置信度</th><th>更新时间</th></tr></thead>
+              <thead><tr><th style="width:8px"></th><th>记忆</th><th style="width:80px">分类</th><th>类型</th><th>状态</th><th style="width:60px">信任</th><th style="width:90px">验证</th><th>置信度</th><th>更新时间</th></tr></thead>
               <tbody id="memory-body"></tbody>
             </table>
             <div id="memory-empty" class="empty-state" hidden>没有符合当前筛选条件的记忆。</div>
@@ -152,6 +192,11 @@
           <label class="field"><span>类型</span><select id="graph-kind"><option value="all">全部</option><option value="fact">事实</option><option value="preference">偏好</option><option value="decision">决策</option><option value="task">任务</option><option value="event">事件</option><option value="note">笔记</option></select></label>
           <span id="graph-count" class="result-count"></span>
           <span class="graph-hint">横轴：加入时间（同批数据轻微抖动） · 纵轴：主主题 · 点大小：活跃度</span>
+          <div class="v5-toggles">
+            <label class="v5-toggle"><input type="checkbox" id="graph-show-state" checked> State描边</label>
+            <label class="v5-toggle"><input type="checkbox" id="graph-show-stale" checked> 陈旧标记</label>
+            <label class="v5-toggle"><input type="checkbox" id="graph-show-contradict"> 矛盾边</label>
+          </div>
           <button id="graph-reset" class="secondary-button" type="button">重置视图</button>
         </div>
 
@@ -167,9 +212,13 @@
             <span class="legend-item"><i class="legend-dot kind-task"></i>任务</span>
             <span class="legend-item"><i class="legend-dot kind-event"></i>事件</span>
             <span class="legend-item"><i class="legend-dot kind-note"></i>笔记</span>
-            <span class="legend-divider"></span>
-            <span class="legend-item"><i class="legend-ring"></i>全局可见</span>
-          </div>
+<span class="legend-divider"></span>
+<span class="legend-item"><i class="legend-ring"></i>全局可见</span>
+<span class="legend-divider"></span>
+<span class="legend-item"><i class="legend-v5-state"></i>State</span>
+<span class="legend-item"><i class="legend-v5-stale"></i>陈旧</span>
+<span class="legend-item"><i class="legend-v5-contradict"></i>矛盾</span>
+</div>
         </article>
       </section>
       <section id="view-runs" class="view">
@@ -195,8 +244,12 @@
     <h2 id="drawer-title" class="drawer-title">记忆详情</h2>
     <p id="drawer-text" class="drawer-text"></p>
 
-    <section class="drawer-section">
-      <h3>结构化声明</h3>
+<section class="drawer-section">
+<h3>验证与陈旧度</h3>
+<div id="drawer-verify" class="verify-block"></div>
+</section>
+<section class="drawer-section">
+<h3>结构化声明</h3>
       <div id="drawer-claim" class="claim-grid"></div>
     </section>
 

@@ -57,6 +57,9 @@ func (a Atom) Validate() error {
 	if !a.Trust.Valid() {
 		return invalid("atom.trust", ErrInvalidTrust)
 	}
+	if !a.FactClass.Valid() {
+		return invalid("atom.fact_class", ErrInvalidFactClass)
+	}
 	if !a.Visibility.Valid() {
 		return invalid("atom.visibility", ErrInvalidVisibility)
 	}
@@ -107,6 +110,7 @@ func (a *Atom) Normalize() {
 	if a.Version == 0 {
 		a.Version = 1
 	}
+	a.FactClass = FactClass(strings.TrimSpace(string(a.FactClass)))
 	if a.ValidFrom == nil {
 		switch {
 		case a.EventTime != nil:

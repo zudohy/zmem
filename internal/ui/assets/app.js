@@ -27,6 +27,7 @@
     category: "all",
     status: "all",
     kind: "all",
+    factClassFilter: "all",
     graphTopic: "all",
     graphCategory: "all",
     graphKind: "all",
@@ -107,6 +108,20 @@
       renderMemories();
     });
 
+    document.querySelectorAll(".filter-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".filter-tab").forEach((t) => t.classList.remove("is-active"));
+        tab.classList.add("is-active");
+        state.factClassFilter = tab.dataset.fc || "all";
+        renderMemories();
+      });
+    });
+
+    ["graph-show-state", "graph-show-stale", "graph-show-contradict"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", () => renderGraph());
+    });
+
     $("#graph-topic").addEventListener("change", (event) => {
       state.graphTopic = event.target.value;
       renderGraph();
@@ -174,22 +189,124 @@
     if (state.view === "graph") renderGraph();
   }
 
-  function renderOverview() {
-    const counts = state.doctor && state.doctor.counts ? state.doctor.counts : {};
-    const active = numberOr(counts.active_atoms, state.atoms.filter((atom) => atom.status === "active").length);
-    const total = numberOr(counts.atoms, state.atoms.length);
-    const events = numberOr(counts.memory_events, 0);
+function renderOverview() {
+  const counts = state.doctor && state.doctor.counts ? state.doctor.counts : {};
+  const active = numberOr(counts.active_atoms, state.atoms.filter((atom) => atom.status === "active").length);
+  const total = numberOr(counts.atoms, state.atoms.length);
+  const events = numberOr(counts.memory_events, 0);
+  const stateAtoms = numberOr(counts.state_atoms, 0);
+  const staleAtoms = numberOr(counts.stale_state_atoms, 0);
+  const contradictPairs = numberOr(counts.cross_trust_contradiction_pairs, 0);
+  const watchFailures = numberOr(counts.watch_failures, 0);
 
-    $("#stat-active").textContent = formatNumber(active);
-    $("#stat-total").textContent = formatNumber(total);
-    $("#stat-events").textContent = formatNumber(events);
-    $("#stat-active-note").textContent = active === 0 ? "还没有活跃记忆" : "当前 Agent 可见";
+  $("#stat-active").textContent = formatNumber(active);
+  $("#stat-total").textContent = formatNumber(total);
+  $("#stat-events").textContent = formatNumber(events);
+  $("#stat-active-note").textContent = active === 0 ? "还没有活跃记忆" : "当前 Agent 可见";
+  $("#stat-state").textContent = formatNumber(stateAtoms);
+  $("#stat-stale").textContent = formatNumber(staleAtoms);
+  $("#stat-contradict").textContent = formatNumber(contradictPairs);
+  $("#stat-watch").textContent = formatNumber(watchFailures);
 
-    renderCategoryBars();
-    renderKindBars();
-    renderStatusList();
-    renderRecent();
+  const healthRow = $("#v5-health-row");
+  if (stateAtoms > 0) {
+    healthRow.hidden = false;
+    renderHealthBars();
+    renderStateList();
   }
+
+  renderCategoryBars();
+  renderKindBars();
+  renderStatusList();
+  renderRecent();
+}
+
+  function atomFactClass(atom) {
+    if (!atom) return "";
+    return (atom.fact_class || "").trim();
+  }
+
+  function atomVerifiedAt(atom) {
+    return atom ? (atom.verified_at || null) : null;
+  }
+
+  function atomCorroboratedBy(atom) {
+    if (!atom || !atom.claim || !atom.claim.qualifiers) return "";
+    return atom.claim.qualifiers.corroborated_by || "";
+  }
+
+function stateStalenessUI(atom) {
+  if (atomFactClass(atom) !== "state") return null;
+  const verified = atomVerifiedAt(atom) || atom.valid_from || atom.recorded_at;
+  if (!verified) return { level: "unverified", label: "未证实", ratio: 0 };
+  const now = Date.now();
+  const age = now - new Date(verified).getTime();
+  const horizon = 336 * 3600 * 1000;
+  const ratio = age / horizon;
+  if (ratio > 2) return { level: "stale", label: "严重陈旧", ratio };
+  if (ratio > 1) return { level: "overdue", label: "超龄", ratio };
+  return { level: "fresh", label: "已证实", ratio };
+}
+
+function stalenessBarClass(atom) {
+  const s = stateStalenessUI(atom);
+  if (!s) return "na";
+  return s.level;
+}
+
+function renderHealthBars() {
+  const all = state.atoms.filter((a) => a.status === "active" && a.kind === "fact");
+  const stateCount = all.filter((a) => atomFactClass(a) === "state").length;
+  const evergreenCount = all.filter((a) => atomFactClass(a) === "evergreen").length;
+  const unclassified = all.length - stateCount - evergreenCount;
+  const holder = $("#health-bars");
+  if (!holder) return;
+  const items = [
+    { label: "State（可变状态）", count: stateCount, color: "var(--amber)" },
+    { label: "常青（不变知识）", count: evergreenCount, color: "var(--green)" },
+    { label: "未分类", count: unclassified, color: "var(--line-strong)" },
+  ];
+  holder.replaceChildren();
+  items.forEach((item) => {
+    const pct = all.length ? Math.round((item.count / all.length) * 100) : 0;
+    const row = document.createElement("div");
+    row.className = "bar-row";
+    row.innerHTML = '<span class="bar-label">' + esc(item.label) + '</span>' +
+      '<span class="bar-track"><span class="bar-fill" style="width:' + pct + "%;background:" + item.color + '"></span></span>' +
+      '<span class="bar-value">' + item.count + " 条 (" + pct + "%)</span>";
+    holder.append(row);
+  });
+}
+
+function renderStateList() {
+  const stateAtoms = state.atoms
+    .filter((a) => a.status === "active" && atomFactClass(a) === "state")
+    .sort((a, b) => new Date(atomVerifiedAt(b) || b.recorded_at) - new Date(atomVerifiedAt(a) || a.recorded_at))
+    .slice(0, 10);
+  const holder = $("#state-list");
+  if (!holder) return;
+  holder.replaceChildren();
+  if (!stateAtoms.length) {
+    holder.innerHTML = '<p class="empty-state" style="padding:12px">没有 State 类原子</p>';
+    return;
+  }
+  stateAtoms.forEach((atom) => {
+    const s = stateStalenessUI(atom);
+    const row = document.createElement("div");
+    row.className = "state-list-row";
+    const meta = [];
+    if (s) meta.push('<span class="verify-status ' + s.level + '">' + s.label + "</span>");
+    const corroborated = atomCorroboratedBy(atom);
+    if (corroborated) meta.push('<span style="color:var(--green);font-size:10px">协同: ' + esc(corroborated) + "</span>");
+    row.innerHTML =
+      '<span class="staleness-bar ' + (s ? s.level : "na") + '"></span>' +
+      '<div class="info"><div class="text">' + esc(atom.text || "") + "</div>" +
+      '<div class="meta">' + meta.join("") + "</div></div>" +
+      '<span style="font-size:10px;color:var(--muted)">' + esc(relativeTime(atom.recorded_at)) + "</span>";
+    row.addEventListener("click", () => openDetail(atom.id));
+    holder.append(row);
+  });
+}
 
   function refreshCategoryOptions() {
     const categories = Array.from(new Set(state.atoms.map(atomCategory))).sort((a, b) => a.localeCompare(b, "zh-CN"));
@@ -323,27 +440,69 @@
     const body = $("#memory-body");
     body.replaceChildren();
     setEmpty($("#memory-empty"), filtered.length === 0);
+    updateFilterTabCounts();
 
     filtered.forEach((atom) => {
       const tr = document.createElement("tr");
       tr.dataset.id = atom.id;
+      const fc = atomFactClass(atom);
+      const staleness = stalenessBarClass(atom);
+      const s = stateStalenessUI(atom);
+      const corroborated = atomCorroboratedBy(atom);
+      const fcBadge = fc === "state"
+        ? '<span class="fact-class-badge state">State</span>'
+        : fc === "evergreen"
+          ? '<span class="fact-class-badge evergreen">常青</span>'
+          : '<span class="fact-class-badge none">—</span>';
+      const trustBadge = '<span class="trust-badge ' + esc(atom.trust || "user") + '">' + esc(atom.trust || "user") + "</span>";
+      let verifyCell = '<span style="color:var(--muted);font-size:11px">—</span>';
+      if (s) {
+        verifyCell = '<span class="verify-status ' + s.level + '">' + s.label + "</span>";
+        if (corroborated) verifyCell += ' <span style="color:var(--green);font-size:9px">✓协同</span>';
+      }
       tr.innerHTML =
+        '<td><span class="staleness-bar ' + staleness + '"></span></td>' +
         "<td>" + memoryCell(atom) + "</td>" +
+        "<td>" + fcBadge + "</td>" +
         '<td><span class="badge ' + kindClass(atom.kind) + '">' + esc(kindLabel(atom.kind)) + "</span></td>" +
         '<td><span class="badge ' + statusClass(atom.status) + '">' + esc(statusLabel(atom.status)) + "</span></td>" +
+        "<td>" + trustBadge + "</td>" +
+        "<td>" + verifyCell + "</td>" +
         '<td><span class="confidence">' + formatConfidence(atom.confidence) + "</span></td>" +
         '<td><span class="memory-date">' + esc(relativeTime(atom.recorded_at)) + "</span></td>";
       body.appendChild(tr);
     });
   }
 
+  function updateFilterTabCounts() {
+    const active = state.atoms.filter((a) => a.status === "active");
+    const all = active.length;
+    const stateCount = active.filter((a) => atomFactClass(a) === "state").length;
+    const evergreenCount = active.filter((a) => atomFactClass(a) === "evergreen").length;
+    const unclassified = all - stateCount - evergreenCount;
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    set("#fc-all", all);
+    set("#fc-state", stateCount);
+    set("#fc-evergreen", evergreenCount);
+    set("#fc-unclassified", unclassified);
+  }
+
   function filteredAtoms() {
     const query = state.search.toLowerCase();
+    const fcFilter = state.factClassFilter || "all";
     return state.atoms
       .filter((atom) => state.topic === "all" || atomTopics(atom).includes(state.topic))
       .filter((atom) => state.category === "all" || atomCategory(atom) === state.category)
       .filter((atom) => state.status === "all" || atom.status === state.status)
       .filter((atom) => state.kind === "all" || atom.kind === state.kind)
+      .filter((atom) => {
+        if (fcFilter === "all") return true;
+        const fc = atomFactClass(atom);
+        if (fcFilter === "state") return fc === "state";
+        if (fcFilter === "evergreen") return fc === "evergreen";
+        if (fcFilter === "unclassified") return fc !== "state" && fc !== "evergreen";
+        return true;
+      })
       .filter((atom) => {
         if (!query) return true;
         const subject = atom.claim && atom.claim.subject ? atom.claim.subject.name || atom.claim.subject.id : "";
@@ -353,6 +512,42 @@
           .some((value) => String(value).toLowerCase().includes(query));
       })
       .sort((a, b) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime());
+  }
+
+  function renderVerifyBlock(atom) {
+    const holder = $("#drawer-verify");
+    if (!holder) return;
+    holder.replaceChildren();
+    const fc = atomFactClass(atom);
+    if (fc !== "state") {
+      if (fc === "evergreen") {
+        holder.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:8px 0"><span class="fact-class-badge evergreen">常青</span><span style="font-size:12px;color:var(--muted)">不变的领域知识，无验证需求</span></div>';
+      } else {
+        holder.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:8px 0"><span class="fact-class-badge none">未分类</span><span style="font-size:12px;color:var(--muted)">运行 zmem classify --apply 进行分类</span></div>';
+      }
+      return;
+    }
+    const s = stateStalenessUI(atom);
+    const verified = atomVerifiedAt(atom);
+    const corroborated = atomCorroboratedBy(atom);
+    const ratioPct = s ? Math.round(s.ratio * 100) : 0;
+    let gaugeContent = "";
+    if (s && verified) {
+      gaugeContent = '<div class="verify-gauge ' + s.level + '"><div class="inner">' + ratioPct + "%</div></div>";
+    } else {
+      gaugeContent = '<div class="verify-gauge none"><div class="inner">—</div></div>';
+    }
+    const label = s ? s.label : "未证实";
+    const detailText = verified
+      ? "验证于 " + relativeTime(verified) + " · horizon 14 天 · staleness " + ratioPct + "%"
+      : "从未验证 · 以记录时间起算";
+    let html = '<div class="verify-block">' + gaugeContent +
+      '<div class="verify-info"><span class="label ' + (s ? s.level : "none") + '">' + label + "</span>" +
+      '<span class="detail">' + detailText + "</span></div></div>";
+    if (corroborated) {
+      html += '<div style="margin-top:6px"><span class="corroborated-tag">✓ 协同验证</span> <span style="font-size:11px;color:var(--muted)">来源: ' + esc(corroborated) + "</span></div>";
+    }
+    holder.innerHTML = html;
   }
 
   function memoryCell(atom) {
@@ -447,13 +642,17 @@
     svg.call(zoom);
     svg.on("dblclick.zoom", null);
 
+    const showContradict = $("#graph-show-contradict") && $("#graph-show-contradict").checked;
     const link = root
       .append("g")
       .selectAll("line")
       .data(links)
       .join("line")
       .attr("class", "link")
-      .attr("stroke-width", 1.1);
+      .attr("stroke-width", (datum) => (datum.contradiction ? 2 : 1.1))
+      .attr("stroke", (datum) => (datum.contradiction ? getCssVar("--red") : getCssVar("--line-strong")))
+      .attr("stroke-dasharray", (datum) => (datum.contradiction ? "6,4" : "none"))
+      .attr("stroke-opacity", (datum) => (datum.contradiction ? 0.8 : 0.4));
 
     const node = root
       .append("g")
@@ -468,15 +667,39 @@
       });
 
     const radius = (datum) => 5 + Math.sqrt(Math.min(1, Math.max(0, datum.activity.score) / 2.4)) * 16;
+    const showState = $("#graph-show-state") && $("#graph-show-state").checked;
+    const showStale = $("#graph-show-stale") && $("#graph-show-stale").checked;
+
     node
       .append("circle")
       .attr("r", radius)
       .attr("fill", (datum) => (KIND_META[datum.kind] ? KIND_META[datum.kind].color : KIND_META.note.color))
-      .attr("fill-opacity", (datum) => Math.min(1, 0.55 + datum.activity.score * 0.35))
-      .attr("stroke", (datum) => (datum.visibility === "global" ? getCssVar("--accent") : getCssVar("--surface")))
-      .attr("stroke-width", (datum) => (datum.visibility === "global" ? 2.5 : 2))
+      .attr("fill-opacity", (datum) => {
+        let opacity = Math.min(1, 0.55 + datum.activity.score * 0.35);
+        const s = stateStalenessUI(datum.atom);
+        if (showStale && s && (s.level === "overdue" || s.level === "stale")) opacity = 0.25;
+        return opacity;
+      })
+      .attr("stroke", (datum) => {
+        const fc = atomFactClass(datum.atom);
+        if (showState && fc === "state") return getCssVar("--amber");
+        return datum.visibility === "global" ? getCssVar("--accent") : getCssVar("--surface");
+      })
+      .attr("stroke-width", (datum) => {
+        const fc = atomFactClass(datum.atom);
+        if (showState && fc === "state") return 3;
+        return datum.visibility === "global" ? 2.5 : 2;
+      })
       .append("title")
-      .text((datum) => datum.text + " · 活跃度 " + formatConfidence(Math.min(1, datum.activity.score)));
+      .text((datum) => {
+        const fc = atomFactClass(datum.atom);
+        const s = stateStalenessUI(datum.atom);
+        let tip = datum.text + " · 活跃度 " + formatConfidence(Math.min(1, datum.activity.score));
+        if (fc === "state") tip += " · State";
+        if (fc === "evergreen") tip += " · 常青";
+        if (s) tip += " · " + s.label;
+        return tip;
+      });
 
     if (nodes.length <= 80) {
       node
@@ -542,6 +765,7 @@
     $("#drawer-source").textContent = "";
     $("#drawer-meta").replaceChildren();
     $("#drawer-history").replaceChildren();
+    $("#drawer-verify").replaceChildren();
 
     try {
       const [detail, history] = await Promise.all([
@@ -565,6 +789,8 @@
     $("#drawer-status").className = "badge " + statusClass(status);
     $("#drawer-title").textContent = atom.text || "未命名记忆";
     $("#drawer-text").textContent = atom.claim && atom.claim.predicate ? "声明：" + (atom.claim.subject && atom.claim.subject.name ? atom.claim.subject.name : "主题") + " · " + atom.claim.predicate : "";
+
+    renderVerifyBlock(atom);
 
     const claimRows = [
       ["主题", entityLabel(atom.claim && atom.claim.subject)],
