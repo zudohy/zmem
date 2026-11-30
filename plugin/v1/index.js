@@ -301,6 +301,13 @@ function createMemoryClient(agentName) {
         path: `/v1/atoms/${encodeURIComponent(id)}`
       }, agentName);
     },
+    confirm(id) {
+      return request({
+        method: "POST",
+        path: "/v1/confirm",
+        body: { atom_id: id }
+      }, agentName);
+    },
     event(input) {
       return request({
         method: "POST",
@@ -1633,6 +1640,15 @@ var tools = {
     },
     async execute(args, context) {
       return runTool(() => createMemoryClient(context.agent).remove(args.id));
+    }
+  }),
+  zmem_confirm: tool({
+    description: "Confirm that a memory atom is still accurate: refreshes its verification timestamp so mutable state stays fresh (V5.1). Use after checking that a stored fact is still correct.",
+    args: {
+      id: tool.schema.string().min(1).describe("Memory atom id to verify")
+    },
+    async execute(args, context) {
+      return runTool(() => createMemoryClient(context.agent).confirm(args.id));
     }
   })
 };

@@ -123,6 +123,7 @@ export interface MemoryClient {
   list(input?: ListInput): Promise<unknown>;
   update(id: string, status: AtomStatus): Promise<unknown>;
   remove(id: string): Promise<unknown>;
+  confirm(id: string): Promise<unknown>;
   event(input: EventInput): Promise<unknown>;
   context(input: ContextInput, options?: RequestOptions): Promise<ContextResult>;
   toolError(input: ToolErrorInput): Promise<unknown>;
@@ -447,6 +448,16 @@ export function createMemoryClient(agentName?: string): MemoryClient {
         {
           method: "DELETE",
           path: `/v1/atoms/${encodeURIComponent(id)}`,
+        },
+        agentName,
+      );
+    },
+    confirm(id) {
+      return request(
+        {
+          method: "POST",
+          path: "/v1/confirm",
+          body: { atom_id: id },
         },
         agentName,
       );

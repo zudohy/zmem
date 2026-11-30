@@ -295,7 +295,7 @@ describe("tool schemas", () => {
 });
 
 describe("tools against a fake daemon", () => {
-  test("routes all six tools with bearer auth and encoded ids", async () => {
+  test("routes all seven tools with bearer auth and encoded ids", async () => {
     const home = tempHome();
     const daemon = startFakeDaemon();
     writeRuntime(home, daemon.addr, "token-123");
@@ -731,6 +731,7 @@ describe("capability probe", () => {
     const hooks = await plugin.server({} as never);
     expect(Object.keys(hooks.tool ?? {}).sort()).toEqual([
       "zmem_add",
+      "zmem_confirm",
       "zmem_delete",
       "zmem_get",
       "zmem_list",
@@ -754,7 +755,7 @@ describe("capability probe", () => {
 });
 
 describe("V2 server plugin", () => {
-  test("registers six tools and routes writes by context.agent", async () => {
+  test("registers seven tools and routes writes by context.agent", async () => {
     const home = tempHome();
     const daemon = startFakeDaemon();
     writeRuntime(home, daemon.addr, "", {
@@ -788,6 +789,7 @@ describe("V2 server plugin", () => {
 
     expect(registered.map((entry) => entry.name).sort()).toEqual([
       "zmem_add",
+      "zmem_confirm",
       "zmem_delete",
       "zmem_get",
       "zmem_list",
@@ -854,6 +856,7 @@ describe("V2 server plugin", () => {
 
     expect(registered.map((entry) => entry.name).sort()).toEqual([
       "zmem_add",
+      "zmem_confirm",
       "zmem_delete",
       "zmem_get",
       "zmem_list",
