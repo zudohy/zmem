@@ -6,6 +6,18 @@ retrieval, and the SQLite store. The companion OpenCode TypeScript plugin adds
 memory tools and capture hooks. There is no second service runtime and no
 Postgres, Neo4j, or Redis dependency.
 
+## New Machine Setup
+
+After cloning this repo and building the binary, check the
+[Releases](https://github.com/zudohy/zmem/releases) page for the latest
+`zmem-backup-*.mem` file and import it to restore memory data:
+
+```powershell
+zmem --home <home> import zmem-backup-<date>.mem
+```
+
+If no backup exists, start fresh with `zmem --home <home> init`.
+
 V5.1 adds the fact lifecycle: atoms are classified as mutable `state` or
 durable `evergreen` knowledge, staleness is a query-time score (like decay,
 never written), and three verification entries (probe match, user confirm,
