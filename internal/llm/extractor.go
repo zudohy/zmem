@@ -412,9 +412,33 @@ func decisionPrompt(content, today string, candidates []Candidate) string {
 	b.WriteString(`
 请从下面的 SOURCE 中抽取 entities、edges 和 atoms，并与上面的已有记忆做决策。
 
-输出结构：与基础抽取相同，但 atoms 每项额外支持两个可选字段：
-  "operation": "update" 或 "delete"（缺省表示新增）
-  "ref_id":    被更新或被废止的已有记忆 id
+输出结构（必须严格使用以下字段名）：
+{
+  "entities": [
+    {"name": "实体名", "type": "person|project|concept|tool|place|organization|other", "summary": "一句摘要"}
+  ],
+  "edges": [
+    {"source": "实体A", "target": "实体B", "relation": "USES|PART_OF|DEPENDS_ON|RESPONSIBLE_FOR|RELATED_TO|CAUSES|CONTRADICTS", "fact": "关系事实", "valid_from": "YYYY-MM-DD 或空", "valid_to": "YYYY-MM-DD 或空", "confidence": 0.0}
+  ],
+  "atoms": [
+    {
+      "text": "可读的事实",
+      "kind": "fact|preference|decision|task|event|note",
+      "subject": "主语",
+      "predicate": "关系",
+      "object": "客体或值",
+      "topics": ["主题"],
+      "source_span": "原文中的精确子串",
+      "confidence": 0.0,
+      "importance": 0.0,
+      "valid_from": "YYYY-MM-DD 或空",
+      "valid_to": "YYYY-MM-DD 或空",
+      "fact_class": "state 或 evergreen",
+      "operation": "update 或 delete（缺省表示新增）",
+      "ref_id": "被更新或被废止的已有记忆 id"
+    }
+  ]
+}
 
 决策规则：
 1. SOURCE 中的事实与某条已有记忆矛盾时，输出 operation="delete" + ref_id，valid_to 默认今天；
